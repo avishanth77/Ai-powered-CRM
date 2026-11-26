@@ -74,6 +74,20 @@ class BaseAIProvider(ABC):
         pass
 
 
+def redact_sensitive_data(text: str) -> str:
+    """Masks emails, phone numbers, and keys from logged text."""
+    if not text:
+        return ''
+    # 1. API keys & secrets first
+    redacted = re.sub(r'AIza[0-9A-Za-z-_]{30,}', '[REDACTED_KEY]', text)
+    redacted = re.sub(r'(api_key|token|password|secret)[\'"]?\s*[:=]\s*[\'"]?([^\s,}\'"]+)', r'\1=[REDACTED]', redacted, flags=re.IGNORECASE)
+    # 2. Emails
+    redacted = re.sub(r'[\w\.-]+@[\w\.-]+\.\w+', '[REDACTED_EMAIL]', redacted)
+    # 3. Phone numbers (with word boundaries)
+    redacted = re.sub(r'\b(?:\+?\d{1,3}[- ]?)?\(?\d{3}\)?[- ]?\d{3}[- ]?\d{4}\b|\b\+?\d{10,14}\b', '[REDACTED_PHONE]', redacted)
+    return redacted
+
+
 def _clean_json_response(text: str) -> Dict[str, Any]:
     """
     Extracts and parses JSON from model responses, cleanly handling markdown code blocks.
@@ -90,12 +104,12 @@ def _clean_json_response(text: str) -> Dict[str, Any]:
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError as err:
-        logger.error(f"Failed to decode JSON from AI response: {cleaned[:300]}")
+        logger.error("Failed to decode JSON from AI response (length=%d, preview=%s)", len(cleaned), redact_sensitive_data(cleaned[:150]))
         # Attempt regex fallback to find innermost or outermost JSON object
         match = re.search(r'\{.*\}', cleaned, re.DOTALL)
         if match:
             return json.loads(match.group(0))
-        raise AIProviderServiceError(f"Model returned invalid JSON: {err}") from err
+        raise AIProviderServiceError("Model returned invalid JSON format.") from err
 
 
 class GeminiProvider(BaseAIProvider):

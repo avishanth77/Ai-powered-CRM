@@ -460,3 +460,28 @@ class AIFeaturesTestCase(TestCase):
                 )
                 self.assertEqual(response.status_code, 403)
         self.assertFalse(FollowUp.objects.filter(lead=self.other_lead).exists())
+
+    def test_action_confirmation_token_cannot_be_replayed(self):
+        """Action confirmation tokens are single-use claims; replay is rejected."""
+        self.client.force_authenticate(user=self.admin)
+        payload = {
+            'action_payload': {
+                'action_type': 'reassign_lead',
+                'description': f'Reassign ABC Technologies to {self.other_exec.email}',
+                'parameters': {
+                    'lead_id': self.exec_lead.id,
+                    'user_email': self.other_exec.email,
+                }
+            }
+        }
+        payload['action_payload']['confirmation'] = signing.dumps(
+            {'user': self.admin.pk, 'action': payload['action_payload']}, salt=AI_ACTION_SALT,
+        )
+        # First execution succeeds
+        response1 = self.client.post('/api/ai/execute-action/', payload, format='json')
+        self.assertEqual(response1.status_code, status.HTTP_200_OK)
+
+        # Immediate replay with same token fails
+        response2 = self.client.post('/api/ai/execute-action/', payload, format='json')
+        self.assertEqual(response2.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('already been executed', response2.data['message'].lower())

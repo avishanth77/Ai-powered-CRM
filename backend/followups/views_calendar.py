@@ -27,10 +27,13 @@ class CalendarEventsView(APIView):
             if assigned_to_param:
                 qs = qs.filter(assigned_to_id=assigned_to_param)
 
-        # Date range filtering (start & end)
+        now = timezone.now()
+
+        # Date range filtering (start & end) with sensible defaults and boundaries to prevent unbounded queries
         start_param = request.query_params.get('start')
         end_param = request.query_params.get('end')
 
+        dt_start = None
         if start_param:
             clean_start = start_param.strip().replace(' ', '+')
             dt_start = parse_datetime(clean_start) or parse_datetime(start_param)
@@ -38,9 +41,11 @@ class CalendarEventsView(APIView):
                 d_start = parse_date(start_param)
                 if d_start:
                     dt_start = timezone.make_aware(datetime.combine(d_start, datetime.min.time()))
-            if dt_start:
-                qs = qs.filter(follow_up_at__gte=dt_start)
 
+        if not dt_start:
+            dt_start = now - timedelta(days=30)
+
+        dt_end = None
         if end_param:
             clean_end = end_param.strip().replace(' ', '+')
             dt_end = parse_datetime(clean_end) or parse_datetime(end_param)
@@ -48,8 +53,15 @@ class CalendarEventsView(APIView):
                 d_end = parse_date(end_param)
                 if d_end:
                     dt_end = timezone.make_aware(datetime.combine(d_end, datetime.max.time()))
-            if dt_end:
-                qs = qs.filter(follow_up_at__lte=dt_end)
+
+        if not dt_end:
+            dt_end = now + timedelta(days=60)
+
+        # Enforce maximum query window of 90 days to protect memory and DB
+        if (dt_end - dt_start).days > 90:
+            dt_end = dt_start + timedelta(days=90)
+
+        qs = qs.filter(follow_up_at__gte=dt_start, follow_up_at__lte=dt_end)
 
         # Status filter
         status_param = request.query_params.get('status')
@@ -61,10 +73,10 @@ class CalendarEventsView(APIView):
         if purpose_param and purpose_param.lower() != 'all':
             qs = qs.filter(purpose__iexact=purpose_param)
 
-        # Order chronologically
-        qs = qs.order_by('follow_up_at')
+        # Order chronologically and bound result count
+        CALENDAR_EVENT_LIMIT = 500
+        qs = qs.order_by('follow_up_at')[:CALENDAR_EVENT_LIMIT]
 
-        now = timezone.now()
         events = []
 
         for fu in qs:

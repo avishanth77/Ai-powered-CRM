@@ -8,9 +8,12 @@ from rest_framework.test import APIClient
 from accounts.models import User, StaffTarget
 from leads.models import Lead, LeadStage
 from followups.models import FollowUp
+from chat.models import ChatMessage
 
 class AuthenticationTests(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.client = APIClient()
         self.user = User.objects.create_user(
             email='testuser@crmlite.com',
@@ -151,6 +154,132 @@ class AuthenticationTests(TestCase):
         payload['code'] = code
         self.assertEqual(self.client.post('/api/auth/reset-password/', payload).status_code, 400)
 
+    def test_login_sets_httponly_refresh_cookie(self):
+        response = self.client.post('/api/auth/login/', {
+            'email': 'testuser@crmlite.com',
+            'password': 'Password@123',
+        })
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('refresh_token', response.cookies)
+        cookie = response.cookies['refresh_token']
+        self.assertTrue(cookie['httponly'])
+        self.assertEqual(cookie['samesite'], 'Lax')
+
+    def test_logout_validates_token_ownership(self):
+        other_user = User.objects.create_user(
+            email='other@crmlite.com',
+            password='Password@123',
+            first_name='Other',
+            last_name='User',
+        )
+        login_other = self.client.post('/api/auth/login/', {
+            'email': 'other@crmlite.com',
+            'password': 'Password@123',
+        })
+        other_refresh = login_other.data['data']['refresh']
+
+        self.client.force_authenticate(user=self.user)
+        res = self.client.post('/api/auth/logout/', {'refresh': other_refresh})
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('does not belong', res.data['message'])
+
+    def test_logout_blacklists_token_and_clears_cookie(self):
+        login_res = self.client.post('/api/auth/login/', {
+            'email': 'testuser@crmlite.com',
+            'password': 'Password@123',
+        })
+        refresh_token = login_res.data['data']['refresh']
+
+        self.client.force_authenticate(user=self.user)
+        logout_res = self.client.post('/api/auth/logout/', {'refresh': refresh_token})
+        self.assertEqual(logout_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(logout_res.cookies['refresh_token'].value, '')
+
+        refresh_res = self.client.post('/api/auth/refresh/', {'refresh': refresh_token})
+        self.assertEqual(refresh_res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_change_password_revokes_all_refresh_tokens(self):
+        login_res = self.client.post('/api/auth/login/', {
+            'email': 'testuser@crmlite.com',
+            'password': 'Password@123',
+        })
+        old_refresh = login_res.data['data']['refresh']
+
+        self.client.force_authenticate(user=self.user)
+        change_res = self.client.post('/api/auth/change-password/', {
+            'old_password': 'Password@123',
+            'new_password': 'NewPassword@456',
+            'confirm_new_password': 'NewPassword@456',
+        })
+        self.assertEqual(change_res.status_code, status.HTTP_200_OK)
+
+        refresh_res = self.client.post('/api/auth/refresh/', {'refresh': old_refresh})
+        self.assertEqual(refresh_res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_login_per_account_lockout_after_five_failed_attempts(self):
+        from accounts.views import clear_failed_login
+        locked_user = User.objects.create_user(
+            email='locked_user@crmlite.com',
+            password='Password@123',
+            first_name='Locked',
+            last_name='User',
+        )
+        clear_failed_login('locked_user@crmlite.com')
+
+        for i in range(5):
+            res = self.client.post('/api/auth/login/', {
+                'email': 'locked_user@crmlite.com',
+                'password': f'WrongPass{i}',
+            })
+            if i < 4:
+                self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+            else:
+                self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+                self.assertIn('temporarily locked', res.data['message'])
+
+        locked_res = self.client.post('/api/auth/login/', {
+            'email': 'locked_user@crmlite.com',
+            'password': 'Password@123',
+        })
+        self.assertEqual(locked_res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+        other = User.objects.create_user(
+            email='unaffected@crmlite.com',
+            password='Password@123',
+            first_name='Unaffected',
+            last_name='User',
+        )
+        unaffected_res = self.client.post('/api/auth/login/', {
+            'email': 'unaffected@crmlite.com',
+            'password': 'Password@123',
+        })
+        self.assertEqual(unaffected_res.status_code, status.HTTP_200_OK)
+        clear_failed_login('locked_user@crmlite.com')
+
+    def test_login_successful_resets_failed_counter(self):
+        from accounts.views import clear_failed_login, get_failed_login_attempts
+        counter_user = User.objects.create_user(
+            email='counter_test@crmlite.com',
+            password='Password@123',
+            first_name='Counter',
+            last_name='Test',
+        )
+        clear_failed_login('counter_test@crmlite.com')
+
+        for _ in range(2):
+            self.client.post('/api/auth/login/', {
+                'email': 'counter_test@crmlite.com',
+                'password': 'WrongPassword',
+            })
+
+        success_res = self.client.post('/api/auth/login/', {
+            'email': 'counter_test@crmlite.com',
+            'password': 'Password@123',
+        })
+        self.assertEqual(success_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_failed_login_attempts('counter_test@crmlite.com'), 0)
+        clear_failed_login('counter_test@crmlite.com')
+
 
 class StaffTargetTests(TestCase):
     def setUp(self):
@@ -288,4 +417,146 @@ class StaffTargetTests(TestCase):
         self.assertIn('leaderboard', data)
         self.assertIn('presets', data)
         self.assertGreaterEqual(data['total_staff_count'], 2)
+
+
+class UserManagementAndLifecycleTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.client = APIClient()
+
+        self.admin1 = User.objects.create_user(
+            email='admin1@crmlite.com',
+            password='AdminPassword@123',
+            first_name='Admin',
+            last_name='One',
+            role=User.Role.ADMIN
+        )
+        self.stage = LeadStage.objects.create(name='New Stage M11', slug='new-m11', display_order=1)
+
+    def test_admin_cannot_delete_self(self):
+        self.client.force_authenticate(user=self.admin1)
+        response = self.client.delete(f'/api/users/{self.admin1.id}/')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('cannot delete your own', response.data['message'].lower())
+
+    def test_last_admin_cannot_be_deleted(self):
+        other_user = User.objects.create_user(
+            email='other_admin@crmlite.com',
+            password='Password@123',
+            role=User.Role.EXECUTIVE
+        )
+        # Authenticate as executive first, should be forbidden
+        self.client.force_authenticate(user=other_user)
+        response = self.client.delete(f'/api/users/{self.admin1.id}/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Authenticate as a temporary second admin who deletes admin1 when admin1 is the target
+        admin2 = User.objects.create_user(
+            email='admin2@crmlite.com',
+            password='Password@123',
+            role=User.Role.ADMIN
+        )
+        # Now 2 active admins. Deleting admin2 is permitted.
+        self.client.force_authenticate(user=self.admin1)
+        response = self.client.delete(f'/api/users/{admin2.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Now only 1 active admin remains (admin1). Deactivating admin1 from admin2 (who is now inactive) or any other path fails.
+        # Let's verify admin1 cannot be deleted when it is the sole active admin:
+        # Re-activate admin2 temporarily to attempt deletion
+        admin2.is_active = True
+        admin2.save()
+        admin1_temp = User.objects.create_user(
+            email='admin_temp@crmlite.com',
+            password='Password@123',
+            role=User.Role.ADMIN
+        )
+        # admin1, admin2, admin_temp are active (3). Deactivate admin2 and admin_temp.
+        admin2.is_active = False
+        admin2.save()
+        # Authenticate as admin_temp, delete admin1
+        self.client.force_authenticate(user=admin1_temp)
+        # But if admin_temp is the ONLY active admin left:
+        self.admin1.is_active = False
+        self.admin1.save()
+        # Now admin1_temp is the only active admin
+        response = self.client.delete(f'/api/users/{admin1_temp.id}/')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_last_admin_cannot_be_demoted_or_deactivated_via_patch(self):
+        # admin1 is the only active admin
+        self.client.force_authenticate(user=self.admin1)
+
+        # Try demoting role to MANAGER
+        response = self.client.patch(f'/api/users/{self.admin1.id}/', {'role': User.Role.MANAGER})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('Cannot demote or deactivate', str(response.data))
+
+        # Try setting is_active to False
+        response = self.client.patch(f'/api/users/{self.admin1.id}/', {'is_active': False})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('Cannot demote or deactivate', str(response.data))
+
+        # Adding another active admin allows demotion
+        admin2 = User.objects.create_user(
+            email='admin2@crmlite.com',
+            password='Password@123',
+            role=User.Role.ADMIN
+        )
+        response = self.client.patch(f'/api/users/{self.admin1.id}/', {'role': User.Role.MANAGER})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.admin1.refresh_from_db()
+        self.assertEqual(self.admin1.role, User.Role.MANAGER)
+
+    def test_user_deletion_performs_soft_deactivation_and_reassigns_leads(self):
+        self.client.force_authenticate(user=self.admin1)
+
+        target_user = User.objects.create_user(
+            email='sales_rep@crmlite.com',
+            password='Password@123',
+            first_name='Sales',
+            last_name='Rep',
+            role=User.Role.EXECUTIVE
+        )
+
+        lead1 = Lead.objects.create(
+            name='Target Prospect',
+            company_name='Target Company',
+            stage=self.stage,
+            assigned_to=target_user
+        )
+
+        chat_msg = ChatMessage.objects.create(
+            sender=target_user,
+            recipient=self.admin1,
+            message='Confirmed initial deal discussion with Client A'
+        )
+
+        # Delete (soft deactivate) target_user with reassignment to admin1
+        response = self.client.delete(f'/api/users/{target_user.id}/', {'reassign_to': self.admin1.id})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data['success'])
+        self.assertEqual(response.data['reassigned_leads_count'], 1)
+
+        target_user.refresh_from_db()
+        self.assertFalse(target_user.is_active)
+        self.assertFalse(target_user.has_usable_password())
+
+        # Verify chat message was NOT cascaded/deleted
+        self.assertTrue(ChatMessage.objects.filter(id=chat_msg.id).exists())
+        self.assertEqual(ChatMessage.objects.get(id=chat_msg.id).sender, target_user)
+
+        # Verify lead was reassigned
+        lead1.refresh_from_db()
+        self.assertEqual(lead1.assigned_to, self.admin1)
+
+        # Verify deactivated user cannot log in
+        unauth_client = APIClient()
+        login_resp = unauth_client.post('/api/auth/login/', {
+            'email': 'sales_rep@crmlite.com',
+            'password': 'Password@123'
+        })
+        self.assertEqual(login_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
 

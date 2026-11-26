@@ -1,8 +1,10 @@
+import hashlib
 import logging
 from pathlib import PurePath
 
 from django.conf import settings
 from django.core import signing
+from django.core.cache import cache
 from django.http import FileResponse, Http404
 from rest_framework import viewsets, permissions, status
 from rest_framework.views import APIView
@@ -90,15 +92,31 @@ class AIActionExecuteView(AIEnabledMixin, APIView):
     def post(self, request):
         action_payload = request.data.get('action_payload')
         confirmation = action_payload.get('confirmation') if isinstance(action_payload, dict) else None
+        if not confirmation:
+            return Response({
+                'success': False,
+                'message': 'A valid AI action confirmation is required.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         try:
-            signed_action = signing.loads(confirmation or '', salt=AI_ACTION_SALT, max_age=AI_ACTION_MAX_AGE)
+            signed_action = signing.loads(confirmation, salt=AI_ACTION_SALT, max_age=AI_ACTION_MAX_AGE)
         except (signing.BadSignature, TypeError, AttributeError):
             return Response({
                 'success': False,
                 'message': 'A valid AI action confirmation is required.',
             }, status=status.HTTP_400_BAD_REQUEST)
+
         if signed_action['user'] != request.user.pk:
             return Response({'success': False, 'message': 'This action belongs to another account.'}, status=403)
+
+        # Single-use claim: prevent replay attacks using durable cache
+        token_hash = hashlib.sha256(str(confirmation).encode('utf-8')).hexdigest()
+        claim_key = f"ai_action_claimed:{token_hash}"
+        if not cache.add(claim_key, request.user.pk, timeout=AI_ACTION_MAX_AGE + 60):
+            return Response({
+                'success': False,
+                'message': 'This confirmation token has already been executed.',
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             result = ChatbotService.execute_confirmed_action(request.user, signed_action['action'])
@@ -365,6 +383,22 @@ class LeadCallsView(APIView):
     def get(self, request, lead_id):
         lead = get_object_or_404(scope_leads(Lead.objects.all(), request.user), pk=lead_id)
 
-        calls = Call.objects.filter(lead=lead).order_by('-started_at')
-        serializer = CallSerializer(calls, many=True)
-        return Response({'success': True, 'data': serializer.data})
+        calls_qs = Call.objects.filter(lead=lead).order_by('-started_at')
+        try:
+            page_size = min(max(1, int(request.query_params.get('page_size', 50))), 100)
+            page = max(1, int(request.query_params.get('page', 1)))
+        except (ValueError, TypeError):
+            page_size = 50
+            page = 1
+
+        total_count = calls_qs.count()
+        offset = (page - 1) * page_size
+        paged_calls = calls_qs[offset:offset + page_size]
+        serializer = CallSerializer(paged_calls, many=True)
+        return Response({
+            'success': True,
+            'count': total_count,
+            'page': page,
+            'page_size': page_size,
+            'data': serializer.data
+        })

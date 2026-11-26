@@ -73,6 +73,14 @@ class Call(models.Model):
             models.Index(fields=['processing_status']),
         ]
 
+    def delete(self, *args, **kwargs):
+        if self.audio_file:
+            try:
+                self.audio_file.delete(save=False)
+            except Exception:
+                pass
+        super().delete(*args, **kwargs)
+
     def __str__(self):
         lead_name = self.lead.name if self.lead else f"Lead #{self.lead_id}"
         return f"{self.call_type} Call with {lead_name} at {self.started_at:%Y-%m-%d %H:%M} [{self.processing_status}]"

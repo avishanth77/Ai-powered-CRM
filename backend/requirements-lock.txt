@@ -1,0 +1,21 @@
+# Texol CRM - Resolved & Locked Python Dependencies (M14)
+# Generated for Ubuntu 26.04 / Python 3.14 production VPS deployment
+Django==6.0.5
+djangorestframework==3.17.1
+djangorestframework-simplejwt==5.5.1
+django-cors-headers==4.9.0
+django-filter==25.2
+drf-spectacular==0.30.0
+python-dotenv==1.2.2
+pytest==9.1.1
+pytest-django==4.14.0
+requests==2.34.2
+google-genai==1.75.0
+psycopg2-binary==2.9.12
+gunicorn==27.0.1
+whitenoise==6.12.0
+dj-database-url==3.1.2
+PyJWT==2.13.0
+cryptography==49.0.0
+sqlparse==0.5.5
+asgiref==3.11.1

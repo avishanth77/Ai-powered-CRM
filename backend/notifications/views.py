@@ -29,7 +29,6 @@ class NotificationViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user.is_authenticated:
             return Notification.objects.none()
-        NotificationService.sync_user_followups(user)
         qs = Notification.objects.filter(recipient=user).select_related('actor')
 
         # Tab groups used by the notification center UI
@@ -63,9 +62,21 @@ class NotificationViewSet(viewsets.ModelViewSet):
         Returns the count of unread notifications for the authenticated user.
         Format: {"count": 5}
         """
-        NotificationService.sync_user_followups(request.user)
         count = NotificationService.get_unread_count(request.user)
         return Response({'count': count}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='sync')
+    def sync_followups(self, request):
+        """
+        Explicit write endpoint to trigger synchronization of overdue and due-soon followups.
+        """
+        NotificationService.sync_user_followups(request.user)
+        count = NotificationService.get_unread_count(request.user)
+        return Response({
+            'success': True,
+            'message': 'Follow-up notifications synchronized successfully.',
+            'count': count
+        }, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['patch', 'post'], url_path='read')
     def mark_read(self, request, pk=None):

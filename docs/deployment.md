@@ -48,6 +48,12 @@ Both `/api/` and `/admin/` need the same trusted scheme and host configuration.
 Chat uses HTTP polling.
 
 Place these HTTPS locations inside the restricted vhost.
+Configure edge rate limiting zones in the `http` block:
+```nginx
+limit_req_zone $binary_remote_addr zone=api_general:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=public_intake_limit:10m rate=5r/m;
+```
 
 ```nginx
 root /srv/texol-crm/current/frontend/dist;
@@ -59,7 +65,32 @@ location / {
     try_files $uri $uri/ /index.html;
 }
 
+location /api/auth/login/ {
+    limit_req zone=auth_limit burst=5 nodelay;
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location /api/auth/forgot-password/ {
+    limit_req zone=auth_limit burst=3 nodelay;
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location /api/public/ {
+    limit_req zone=public_intake_limit burst=2 nodelay;
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
 location ~ ^/(api|admin)/ {
+    limit_req zone=api_general burst=50 nodelay;
     proxy_pass http://127.0.0.1:8000;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;

@@ -1275,13 +1275,15 @@ class LeadViewSet(viewsets.ModelViewSet):
         default_priority = request.data.get('default_priority')
         default_source = request.data.get('default_source')
 
-        rows = list(reader)
         max_rows = 1000
-        if len(rows) > max_rows:
-            return Response({
-                'success': False,
-                'message': f'Too many rows. Maximum {max_rows} leads per import.'
-            }, status=status.HTTP_400_BAD_REQUEST)
+        rows = []
+        for row in reader:
+            if len(rows) >= max_rows:
+                return Response({
+                    'success': False,
+                    'message': f'Too many rows. Maximum {max_rows} leads per import.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            rows.append(row)
 
         imported = 0
         skipped = 0
@@ -1639,12 +1641,7 @@ class LeadViewSet(viewsets.ModelViewSet):
             except (LeadStage.DoesNotExist, ValueError):
                 target_stage = lead.stage
 
-        if target_stage:
-            rules_count = StageTaskRule.objects.filter(stage=target_stage, is_active=True).count()
-            existing_count = lead.stage_tasks.filter(stage=target_stage).count()
-            if rules_count > 0 and existing_count == 0:
-                from leads.services.progression import instantiate_stage_tasks
-                instantiate_stage_tasks(lead, target_stage, actor=request.user)
+        # Removed write-on-read: task instantiation moved to lead creation/progression write paths and explicit action
 
         qs = lead.stage_tasks.select_related('stage', 'assigned_to', 'completed_by', 'dependency').all()
         if stage_id:
@@ -1732,9 +1729,14 @@ class LeadViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(lead_products__product__code__iexact=prod_filter).distinct()
         stages = LeadStage.objects.filter(is_active=True).order_by('display_order', 'id')
 
+        stage_limit = int(request.query_params.get('stage_limit', 100))
+        stage_limit = max(1, min(stage_limit, 250))
+
         pipeline_data = {}
         for stage in stages:
-            leads_in_stage = qs.filter(stage=stage)
+            leads_in_stage_qs = qs.filter(stage=stage)
+            count = leads_in_stage_qs.count()
+            leads_in_stage = leads_in_stage_qs[:stage_limit]
             pipeline_data[stage.slug] = {
                 'id': stage.id,
                 'stage': stage.slug,
@@ -1743,7 +1745,9 @@ class LeadViewSet(viewsets.ModelViewSet):
                 'display_order': stage.display_order,
                 'win_probability': getattr(stage, 'win_probability', 10),
                 'win_probability_reason': getattr(stage, 'win_probability_reason', ''),
-                'count': leads_in_stage.count(),
+                'count': count,
+                'total_count': count,
+                'has_more': count > stage_limit,
                 'leads': LeadListSerializer(leads_in_stage, many=True).data
             }
 

@@ -171,6 +171,18 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Cache Configuration (durable across Gunicorn workers and restarts)
+CACHE_DIR = BASE_DIR / '.cache'
+CACHES = {
+    'default': {
+        'BACKEND': os.getenv(
+            'CACHE_BACKEND',
+            'django.core.cache.backends.locmem.LocMemCache' if DEBUG else 'django.core.cache.backends.filebased.FileBasedCache'
+        ),
+        'LOCATION': str(CACHE_DIR),
+    }
+}
+
 # CORS - Enable cross-origin requests for decoupled frontend, test portals, and public forms
 cors_origins_env = os.getenv(
     'CORS_ALLOWED_ORIGINS',
@@ -182,6 +194,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     'bypass-tunnel-reminder',
     'ngrok-skip-browser-warning',
 ]
+CORS_ALLOW_CREDENTIALS = True
 
 csrf_trusted_env = os.getenv('CSRF_TRUSTED_ORIGINS', '')
 CSRF_TRUSTED_ORIGINS = [orig.strip() for orig in csrf_trusted_env.split(',') if orig.strip()]
@@ -202,7 +215,9 @@ REST_FRAMEWORK = {
         'anon': '60/min',
         'user': '600/min',
         'ai': '30/min',
-        'public_contact': '30/min',
+        'public_contact': '5/min',
+        'login': '10/min',
+        'password_reset': '5/min',
     },
     'DEFAULT_FILTER_BACKENDS': (
         'django_filters.rest_framework.DjangoFilterBackend',
@@ -239,6 +254,13 @@ SECURE_REFERRER_POLICY = 'same-origin'
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
+
+# Refresh Token Cookie Hardening
+AUTH_COOKIE_REFRESH = 'refresh_token'
+AUTH_COOKIE_SECURE = not DEBUG
+AUTH_COOKIE_SAMESITE = 'Lax'
+AUTH_COOKIE_PATH = '/'
+AUTH_COOKIE_HTTPONLY = True
 
 if not DEBUG:
     # This is safe only behind a private proxy that overwrites this header.

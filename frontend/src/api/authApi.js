@@ -18,7 +18,7 @@ export const authApi = {
 
   logout: async (refreshToken) => {
     try {
-      await api.post('/api/auth/logout/', { refresh: refreshToken });
+      await api.post('/api/auth/logout/', refreshToken ? { refresh: refreshToken } : {});
     } catch {
       // Graceful logout even if network fails
     }

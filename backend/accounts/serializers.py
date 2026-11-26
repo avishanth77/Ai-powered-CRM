@@ -2,6 +2,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.db import transaction
 from django.db.models import Q
 
 User = get_user_model()
@@ -53,6 +54,16 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'phone': self.user.phone,
         }
         return data
+
+
+class StaffDirectorySerializer(serializers.ModelSerializer):
+    """Minimal staff representation for peer collaboration / lead assignment."""
+    full_name = serializers.CharField(source='get_full_name', read_only=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'first_name', 'last_name', 'full_name', 'role']
+        read_only_fields = ['id', 'first_name', 'last_name', 'full_name', 'role']
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -108,6 +119,22 @@ class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['first_name', 'last_name', 'phone', 'role', 'is_active']
+
+    def validate(self, attrs):
+        user = self.instance
+        if user and user.role == 'ADMIN' and user.is_active:
+            target_role = attrs.get('role', user.role)
+            target_is_active = attrs.get('is_active', user.is_active)
+            if target_role != 'ADMIN' or not target_is_active:
+                with transaction.atomic():
+                    active_admins = list(
+                        User.objects.select_for_update().filter(role='ADMIN', is_active=True)
+                    )
+                    if len(active_admins) <= 1 and any(a.id == user.id for a in active_admins):
+                        raise serializers.ValidationError({
+                            'role': 'Cannot demote or deactivate the only remaining active administrator in the CRM.'
+                        })
+        return attrs
 
 
 class ChangePasswordSerializer(serializers.Serializer):

@@ -3,6 +3,10 @@ import { API_BASE_URL } from '../utils/constants';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 30000, // 30-second request deadline
+  withCredentials: true,
+  xsrfCookieName: 'csrftoken',
+  xsrfHeaderName: 'X-CSRFToken',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -21,6 +25,7 @@ api.interceptors.request.use(
 );
 
 // Response Interceptor: Handle Token Refresh on 401
+const MAX_PENDING_REFRESH = 20;
 let isRefreshing = false;
 let failedQueue = [];
 
@@ -50,6 +55,9 @@ api.interceptors.response.use(
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       if (isRefreshing) {
+        if (failedQueue.length >= MAX_PENDING_REFRESH) {
+          return Promise.reject(new Error('Too many pending refresh requests. Please retry in a few moments.'));
+        }
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         })
@@ -63,26 +71,22 @@ api.interceptors.response.use(
       originalRequest._retry = true;
       isRefreshing = true;
 
-      const refreshToken = localStorage.getItem('crm_refresh_token');
-      if (!refreshToken) {
-        isRefreshing = false;
-        localStorage.removeItem('crm_access_token');
-        localStorage.removeItem('crm_refresh_token');
-        localStorage.removeItem('crm_user');
-        window.location.href = '/login';
-        return Promise.reject(error);
-      }
+      const fallbackRefresh = localStorage.getItem('crm_refresh_token');
 
       try {
-        const response = await axios.post(`${API_BASE_URL}/api/auth/refresh/`, {
-          refresh: refreshToken,
-        });
+        const response = await axios.post(
+          `${API_BASE_URL}/api/auth/refresh/`,
+          fallbackRefresh ? { refresh: fallbackRefresh } : {},
+          {
+            withCredentials: true,
+            xsrfCookieName: 'csrftoken',
+            xsrfHeaderName: 'X-CSRFToken',
+          }
+        );
 
         const newAccessToken = response.data.access;
         localStorage.setItem('crm_access_token', newAccessToken);
-        if (response.data.refresh) {
-          localStorage.setItem('crm_refresh_token', response.data.refresh);
-        }
+        localStorage.removeItem('crm_refresh_token');
 
         api.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
         processQueue(null, newAccessToken);

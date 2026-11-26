@@ -81,7 +81,11 @@ class MessageListCreateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     @extend_schema(
-        parameters=[OpenApiParameter(name='user_id', description='Teammate User ID to chat with', required=True, type=int)],
+        parameters=[
+            OpenApiParameter(name='user_id', description='Teammate User ID to chat with', required=True, type=int),
+            OpenApiParameter(name='after_id', description='Fetch only messages after this ID (incremental polling)', required=False, type=int),
+            OpenApiParameter(name='limit', description='Maximum number of messages (default: 100, max: 200)', required=False, type=int),
+        ],
         responses={200: ChatMessageSerializer(many=True)}
     )
     def get(self, request, *args, **kwargs):
@@ -102,22 +106,45 @@ class MessageListCreateView(APIView):
                 'message': 'User not found or inactive.'
             }, status=status.HTTP_404_NOT_FOUND)
 
-        # Mark all unread incoming messages from this user as read
-        ChatMessage.objects.filter(
-            sender=other_user,
-            recipient=current_user,
-            is_read=False
-        ).update(is_read=True, read_at=timezone.now())
+        after_id = request.query_params.get('after_id') or request.query_params.get('after')
+        try:
+            limit = min(max(1, int(request.query_params.get('limit', 100))), 200)
+        except (ValueError, TypeError):
+            limit = 100
 
-        # Fetch entire message stream between these two users
-        messages = ChatMessage.objects.filter(
+        # Mark unread incoming messages from this user as read on initial open (no after_id)
+        if not after_id:
+            unread_qs = ChatMessage.objects.filter(
+                sender=other_user,
+                recipient=current_user,
+                is_read=False
+            )
+            if unread_qs.exists():
+                unread_qs.update(is_read=True, read_at=timezone.now())
+
+        # Base query between the two users
+        base_qs = ChatMessage.objects.filter(
             Q(sender=current_user, recipient=other_user) | Q(sender=other_user, recipient=current_user)
-        ).select_related('sender', 'recipient').order_by('created_at')
+        ).select_related('sender', 'recipient')
 
-        serializer = ChatMessageSerializer(messages, many=True, context={'request': request})
+        if after_id:
+            try:
+                aid = int(after_id)
+                messages_list = list(base_qs.filter(id__gt=aid).order_by('created_at')[:limit])
+            except (ValueError, TypeError):
+                messages_list = list(base_qs.order_by('-created_at')[:limit])
+                messages_list.reverse()
+        else:
+            messages_list = list(base_qs.order_by('-created_at')[:limit])
+            messages_list.reverse()
+
+        serializer = ChatMessageSerializer(messages_list, many=True, context={'request': request})
+        last_id = messages_list[-1].id if messages_list else (int(after_id) if after_id and str(after_id).isdigit() else None)
+
         return Response({
             'success': True,
-            'count': messages.count(),
+            'count': len(messages_list),
+            'last_id': last_id,
             'other_user': ChatUserSummarySerializer(other_user).data,
             'data': serializer.data
         }, status=status.HTTP_200_OK)

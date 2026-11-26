@@ -536,17 +536,24 @@ class TelegramUpdateHandler:
         # 1. Action Confirmation: act_confirm_<session_id>
         if data.startswith('act_confirm_'):
             session_id = data.replace('act_confirm_', '')
-            session = TelegramActionSession.objects.filter(pk=session_id, user=user, chat_id=chat_id).first()
 
-            if not session or not session.is_valid():
-                self.client.answer_callback_query(cq_id, "This action request has expired or already been handled.", show_alert=True)
-                return
+            # Atomic single-use claim with row locking
+            with transaction.atomic():
+                session = TelegramActionSession.objects.select_for_update().filter(
+                    pk=session_id, user=user, chat_id=chat_id
+                ).first()
+
+                if not session or not session.is_valid():
+                    self.client.answer_callback_query(cq_id, "This action request has expired or already been handled.", show_alert=True)
+                    return
+
+                # Mark as EXECUTED immediately within the transaction to prevent replay/duplicate execution
+                session.status = TelegramActionSession.Status.EXECUTED
+                session.save(update_fields=['status'])
 
             try:
                 # Execute verified write action via ChatbotService
                 res = ChatbotService.execute_confirmed_action(user, session.action_payload)
-                session.status = TelegramActionSession.Status.EXECUTED
-                session.save(update_fields=['status'])
 
                 self.client.answer_callback_query(cq_id, "Action executed successfully!")
 

@@ -427,7 +427,14 @@ class Lead(models.Model):
             if len(parts) > 1:
                 self.last_name = parts[1]
 
+        is_new = not self.pk
         super().save(*args, **kwargs)
+        if is_new and self.stage:
+            try:
+                from leads.services.progression import instantiate_stage_tasks
+                instantiate_stage_tasks(self, self.stage, actor=getattr(self, 'created_by', None))
+            except Exception:
+                pass
 
     def __str__(self):
         return f"{self.name} ({self.company_name or 'No Company'}) - {self.status}"

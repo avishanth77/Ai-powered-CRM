@@ -13,6 +13,8 @@ from leads.models import Lead, LeadStage, LeadSource, LeadNote, StageTaskRule, L
 @override_settings(ENABLE_PUBLIC_LEAD_INTAKE=True)
 class WebToLeadApiTests(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.client = APIClient()
 
         # Create Users
