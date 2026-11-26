@@ -731,7 +731,7 @@ def complete_stage_task(task, actor=None, outcome_notes=''):
 
     # Synchronize linked follow-up
 
-    if task.follow_up:
+    if task.follow_up and task.follow_up.lead_id == task.lead_id:
 
         task.follow_up.status = FollowUp.Status.COMPLETED
 
@@ -813,7 +813,7 @@ def reopen_stage_task(task, actor=None):
 
 
 
-    if task.follow_up:
+    if task.follow_up and task.follow_up.lead_id == task.lead_id:
 
         task.follow_up.status = FollowUp.Status.PENDING
 

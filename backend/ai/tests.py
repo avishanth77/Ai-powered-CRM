@@ -1,5 +1,6 @@
 from unittest.mock import patch, MagicMock
-from django.test import TestCase
+from django.core import signing
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -11,11 +12,13 @@ from leads.models import Lead, LeadStage
 from followups.models import FollowUp
 from activity.models import ActivityLog
 from ai.models import Call
+from ai.views import AI_ACTION_SALT
 from ai.services.ai_provider import AIProviderServiceError, AIProviderConfigurationError
 
 User = get_user_model()
 
 
+@override_settings(ENABLE_AI=True, ENABLE_CALL_AUDIO=True)
 class AIFeaturesTestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -112,7 +115,7 @@ class AIFeaturesTestCase(TestCase):
             'lead_id': self.other_lead.id,
             'notes': 'Attempting unauthorized summary',
         }, format='json')
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_manager_and_admin_permission_on_any_lead(self):
         """Manager and Admin can generate summary for any lead"""
@@ -148,7 +151,7 @@ class AIFeaturesTestCase(TestCase):
             'audio_file': bad_file
         }, format='multipart')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("Unsupported audio format", response.data.get('message', ''))
+        self.assertIn("supported audio format", response.data.get('message', ''))
 
     def test_empty_audio_file_rejected(self):
         """Uploading empty 0-byte audio file is rejected with 400"""
@@ -341,15 +344,8 @@ class AIFeaturesTestCase(TestCase):
     def test_execute_confirmed_write_action(self):
         """User confirms proposed action; execution applies change and logs activity"""
         self.client.force_authenticate(user=self.executive)
-        payload = {
-            'action_payload': {
-                'action_type': 'UPDATE_LEAD_STAGE',
-                'parameters': {
-                    'lead_id': self.exec_lead.id,
-                    'stage_id': self.qualified_stage.id
-                }
-            }
-        }
+        proposed = self.client.post('/api/ai/chat/', {'prompt': 'Move ABC Technologies to Qualified'}, format='json')
+        payload = {'action_payload': proposed.data['data']['action_payload']}
         response = self.client.post('/api/ai/execute-action/', payload, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
@@ -378,6 +374,9 @@ class AIFeaturesTestCase(TestCase):
                 }
             }
         }
+        payload['action_payload']['confirmation'] = signing.dumps(
+            {'user': self.executive.pk, 'action': payload['action_payload']}, salt=AI_ACTION_SALT,
+        )
         response = self.client.post('/api/ai/execute-action/', payload, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
@@ -394,6 +393,9 @@ class AIFeaturesTestCase(TestCase):
                 }
             }
         }
+        payload['action_payload']['confirmation'] = signing.dumps(
+            {'user': self.admin.pk, 'action': payload['action_payload']}, salt=AI_ACTION_SALT,
+        )
         response = self.client.post('/api/ai/execute-action/', payload, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.exec_lead.refresh_from_db()
@@ -412,5 +414,49 @@ class AIFeaturesTestCase(TestCase):
                 }
             }
         }
+        payload['action_payload']['confirmation'] = signing.dumps(
+            {'user': self.executive.pk, 'action': payload['action_payload']}, salt=AI_ACTION_SALT,
+        )
         response = self.client.post('/api/ai/execute-action/', payload, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_action_confirmation_is_account_bound_and_uses_the_signed_parameters(self):
+        self.client.force_authenticate(self.executive)
+        proposal = self.client.post(
+            '/api/ai/chat/', {'prompt': 'Move ABC Technologies to Qualified'}, format='json',
+        )
+        action = proposal.data['data']['action_payload']
+        self.assertEqual(
+            self.client.post('/api/ai/execute-action/', {'action_payload': {}}, format='json').status_code,
+            400,
+        )
+
+        self.client.force_authenticate(self.other_exec)
+        self.assertEqual(
+            self.client.post('/api/ai/execute-action/', {'action_payload': action}, format='json').status_code,
+            403,
+        )
+        self.client.force_authenticate(self.executive)
+        response = self.client.post('/api/ai/execute-action/', {
+            'action_payload': {
+                **action,
+                'parameters': {**action['parameters'], 'lead_id': self.other_lead.pk},
+            },
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.exec_lead.refresh_from_db()
+        self.other_lead.refresh_from_db()
+        self.assertEqual(self.exec_lead.stage, self.qualified_stage)
+        self.assertEqual(self.other_lead.stage, self.stage)
+
+    def test_priority_and_followup_actions_recheck_lead_ownership(self):
+        self.client.force_authenticate(self.executive)
+        for action_type in ('UPDATE_LEAD_PRIORITY', 'SCHEDULE_FOLLOWUP'):
+            with self.subTest(action_type=action_type):
+                action = {'action_type': action_type, 'parameters': {'lead_id': self.other_lead.pk}}
+                confirmation = signing.dumps({'user': self.executive.pk, 'action': action}, salt=AI_ACTION_SALT)
+                response = self.client.post(
+                    '/api/ai/execute-action/', {'action_payload': {'confirmation': confirmation}}, format='json',
+                )
+                self.assertEqual(response.status_code, 403)
+        self.assertFalse(FollowUp.objects.filter(lead=self.other_lead).exists())

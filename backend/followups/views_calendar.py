@@ -4,12 +4,10 @@ from rest_framework import permissions, status
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
 from datetime import datetime, timedelta
-from django.contrib.auth import get_user_model
 
 from .models import FollowUp
-
-User = get_user_model()
-
+from .permissions import scope_followups
+from leads.permissions import can_manage_leads
 
 class CalendarEventsView(APIView):
     """
@@ -20,12 +18,10 @@ class CalendarEventsView(APIView):
 
     def get(self, request):
         user = request.user
-        qs = FollowUp.objects.select_related('lead', 'customer', 'assigned_to').all()
+        qs = scope_followups(FollowUp.objects.select_related('lead__stage', 'customer', 'assigned_to'), user)
 
         # Strict Role-based access control
-        if user.role == User.Role.EXECUTIVE and not user.is_superuser:
-            qs = qs.filter(assigned_to=user)
-        else:
+        if can_manage_leads(user):
             # Manager or Admin can filter by specific user
             assigned_to_param = request.query_params.get('assigned_to')
             if assigned_to_param:

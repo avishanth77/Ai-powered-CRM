@@ -1,11 +1,16 @@
 import logging
+from pathlib import PurePath
+
+from django.conf import settings
+from django.core import signing
+from django.http import FileResponse, Http404
 from rest_framework import viewsets, permissions, status
 from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.throttling import UserRateThrottle
-from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 
 from .models import Call
@@ -19,15 +24,25 @@ from .services.chatbot_service import ChatbotService
 from .services.call_summary_service import CallSummaryService
 from .services.ai_provider import AIProviderConfigurationError, AIProviderServiceError
 from leads.models import Lead
+from leads.permissions import scope_leads
 
 logger = logging.getLogger(__name__)
+AI_ACTION_SALT = 'crm.ai.action'
+AI_ACTION_MAX_AGE = 600
+
+
+class AIEnabledMixin:
+    def initial(self, request, *args, **kwargs):
+        if not settings.ENABLE_AI:
+            raise Http404
+        super().initial(request, *args, **kwargs)
 
 
 class AIChatThrottle(UserRateThrottle):
     scope = 'ai'
 
 
-class AIChatView(APIView):
+class AIChatView(AIEnabledMixin, APIView):
     """
     POST /api/ai/chat/
     Conversational assistant for querying authorized CRM metrics, leads, and follow-ups.
@@ -50,13 +65,22 @@ class AIChatView(APIView):
             context=context,
             conversation_history=conversation_history
         )
+        proposed_action = result.get('action_payload')
+        if result.get('action_required') and isinstance(proposed_action, dict):
+            result['action_payload'] = {
+                **proposed_action,
+                'confirmation': signing.dumps(
+                    {'user': request.user.pk, 'action': proposed_action},
+                    salt=AI_ACTION_SALT,
+                ),
+            }
         return Response({
             'success': True,
             'data': result
         }, status=status.HTTP_200_OK)
 
 
-class AIActionExecuteView(APIView):
+class AIActionExecuteView(AIEnabledMixin, APIView):
     """
     POST /api/ai/execute-action/
     Executes a user-confirmed write action safely through Django permissions and business rules.
@@ -65,14 +89,19 @@ class AIActionExecuteView(APIView):
 
     def post(self, request):
         action_payload = request.data.get('action_payload')
-        if not action_payload or not isinstance(action_payload, dict):
+        confirmation = action_payload.get('confirmation') if isinstance(action_payload, dict) else None
+        try:
+            signed_action = signing.loads(confirmation or '', salt=AI_ACTION_SALT, max_age=AI_ACTION_MAX_AGE)
+        except (signing.BadSignature, TypeError, AttributeError):
             return Response({
                 'success': False,
-                'message': 'Invalid or missing action payload.'
+                'message': 'A valid AI action confirmation is required.',
             }, status=status.HTTP_400_BAD_REQUEST)
+        if signed_action['user'] != request.user.pk:
+            return Response({'success': False, 'message': 'This action belongs to another account.'}, status=403)
 
         try:
-            result = ChatbotService.execute_confirmed_action(request.user, action_payload)
+            result = ChatbotService.execute_confirmed_action(request.user, signed_action['action'])
             return Response(result, status=status.HTTP_200_OK)
         except PermissionError as pe:
             return Response({
@@ -92,7 +121,7 @@ class AIActionExecuteView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class AICallSummaryView(APIView):
+class AICallSummaryView(AIEnabledMixin, APIView):
     """
     POST /api/ai/call-summary/
     Transcribe audio and analyze conversation into structured deal summary using real AI.
@@ -106,39 +135,24 @@ class AICallSummaryView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        lead = None
+        scoped_leads = scope_leads(Lead.objects.all(), request.user)
         lead_id = data.get('lead_id')
-        if lead_id:
-            lead = Lead.objects.filter(pk=lead_id).first()
-            if not lead:
-                return Response({
-                    'success': False,
-                    'message': 'Lead not found.'
-                }, status=status.HTTP_404_NOT_FOUND)
-
-            if request.user.role not in ['ADMIN', 'MANAGER'] and not request.user.is_superuser:
-                if lead.assigned_to != request.user and lead.created_by != request.user:
-                    return Response({
-                        'success': False,
-                        'message': "You don't have permission to access this lead."
-                    }, status=status.HTTP_403_FORBIDDEN)
-
+        lead = get_object_or_404(scoped_leads, pk=lead_id) if lead_id is not None else None
         notes = data.get('notes', '')
         audio_file = data.get('audio_file')
         call_id = data.get('call_id')
 
         target_call = None
-        if call_id:
-            target_call = Call.objects.filter(pk=call_id).first()
-            if target_call:
-                if request.user.role not in ['ADMIN', 'MANAGER'] and not request.user.is_superuser:
-                    if (target_call.lead and target_call.lead.assigned_to != request.user and target_call.lead.created_by != request.user) and target_call.created_by != request.user:
-                        return Response({
-                            'success': False,
-                            'message': "You don't have permission to modify this call."
-                        }, status=status.HTTP_403_FORBIDDEN)
-                target_call.processing_status = Call.ProcessingStatus.ANALYZING
-                target_call.save(update_fields=['processing_status'])
+        if call_id is not None:
+            calls = Call.objects.select_related('lead').filter(lead__in=scoped_leads)
+            target_call = get_object_or_404(calls, pk=call_id)
+            if lead and target_call.lead_id != lead.pk:
+                return Response(
+                    {'success': False, 'message': 'The call does not belong to this lead.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            target_call.processing_status = Call.ProcessingStatus.ANALYZING
+            target_call.save(update_fields=['processing_status'])
 
         try:
             result = CallSummaryService.process_call_transcription_and_summary(
@@ -221,29 +235,29 @@ class CallViewSet(viewsets.ModelViewSet):
     ordering = ['-started_at', '-created_at']
 
     def get_queryset(self):
-        user = self.request.user
-        qs = Call.objects.select_related('lead', 'created_by').all()
-
-        if not user.is_authenticated:
-            return qs.none()
-
-        if user.role in ['ADMIN', 'MANAGER'] or user.is_superuser:
-            return qs
-
-        return qs.filter(
-            Q(lead__assigned_to=user) | Q(lead__created_by=user) | Q(created_by=user)
-        )
+        leads = scope_leads(Lead.objects.all(), self.request.user)
+        return Call.objects.select_related('lead', 'created_by').filter(lead__in=leads)
 
     def perform_create(self, serializer):
-        lead = serializer.validated_data.get('lead')
-        user = self.request.user
+        call = serializer.save(created_by=self.request.user)
+        CallSummaryService.record_call_activity(call, self.request.user)
 
-        if lead and user.role not in ['ADMIN', 'MANAGER'] and not user.is_superuser:
-            if lead.assigned_to != user and lead.created_by != user:
-                raise permissions.PermissionDenied("You don't have permission to log calls on this lead.")
-
-        call = serializer.save(created_by=user)
-        CallSummaryService.record_call_activity(call, user)
+    @action(detail=True, methods=['get'])
+    def audio(self, request, pk=None):
+        call = self.get_object()
+        if not call.audio_file:
+            raise Http404
+        try:
+            file = call.audio_file.open('rb')
+        except FileNotFoundError as error:
+            raise Http404 from error
+        response = FileResponse(
+            file, as_attachment=True, filename=PurePath(call.audio_file.name).name,
+            content_type='application/octet-stream',
+        )
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
 
     @action(detail=True, methods=['patch', 'post'], url_path='transcript')
     def update_transcript(self, request, pk=None):
@@ -256,6 +270,8 @@ class CallViewSet(viewsets.ModelViewSet):
 
         new_transcript = serializer.validated_data['transcript']
         reanalyze = serializer.validated_data.get('reanalyze', False)
+        if reanalyze and not settings.ENABLE_AI:
+            raise Http404
 
         call.transcript = new_transcript
 
@@ -300,6 +316,8 @@ class CallViewSet(viewsets.ModelViewSet):
         """
         Retries transcription and analysis for a failed call without duplicating records.
         """
+        if not settings.ENABLE_AI:
+            raise Http404
         call = self.get_object()
         try:
             call.processing_status = Call.ProcessingStatus.ANALYZING
@@ -345,17 +363,7 @@ class LeadCallsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, lead_id):
-        lead = Lead.objects.filter(pk=lead_id).first()
-        if not lead:
-            return Response({'success': False, 'message': 'Lead not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-        user = request.user
-        if user.role not in ['ADMIN', 'MANAGER'] and not user.is_superuser:
-            if lead.assigned_to != user and lead.created_by != user:
-                return Response({
-                    'success': False,
-                    'message': "You don't have permission to view calls for this lead."
-                }, status=status.HTTP_403_FORBIDDEN)
+        lead = get_object_or_404(scope_leads(Lead.objects.all(), request.user), pk=lead_id)
 
         calls = Call.objects.filter(lead=lead).order_by('-started_at')
         serializer = CallSerializer(calls, many=True)

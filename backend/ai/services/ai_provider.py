@@ -115,27 +115,8 @@ class GeminiProvider(BaseAIProvider):
         Dynamically resolves the Gemini API key from:
         1. Passed in explicit key
         2. Django settings (settings.GEMINI_API_KEY)
-        3. os.environ ('GEMINI_API_KEY' or 'GOOGLE_API_KEY')
-        4. Fresh reload from backend/.env (ensures keys saved while dev server is running take effect immediately)
         """
         key = (self.api_key or getattr(settings, 'GEMINI_API_KEY', '') or '').strip()
-        if not key:
-            key = (os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY') or '').strip()
-
-        # If still empty, dynamically reload backend/.env in case user saved .env while runserver was active
-        if not key:
-            try:
-                from dotenv import load_dotenv
-                from pathlib import Path
-                base_dir = getattr(settings, 'BASE_DIR', None)
-                if not base_dir:
-                    base_dir = Path(__file__).resolve().parent.parent.parent
-                env_path = Path(base_dir) / '.env'
-                if env_path.exists():
-                    load_dotenv(env_path, override=True)
-                    key = (os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY') or '').strip()
-            except Exception as e:
-                logger.debug(f"Dynamic .env reload failed: {e}")
 
         # Strip accidental surrounding quotes or whitespace
         if key and len(key) >= 2:

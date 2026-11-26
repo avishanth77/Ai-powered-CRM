@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.utils import timezone
 from .models import FollowUp
 from accounts.serializers import UserSerializer
+from leads.permissions import can_access_lead, can_manage_leads
 
 class FollowUpSerializer(serializers.ModelSerializer):
     assigned_to_details = UserSerializer(source='assigned_to', read_only=True)
@@ -76,6 +77,17 @@ class FollowUpSerializer(serializers.ModelSerializer):
         customer = attrs.get('customer', getattr(self.instance, 'customer', None))
         if not lead and not customer:
             raise serializers.ValidationError("A follow-up must be associated with either a Lead or a Customer.")
+
+        request = self.context.get('request')
+        if request:
+            user = request.user
+            if lead and not can_access_lead(user, lead):
+                raise serializers.ValidationError({'lead': 'This lead is outside your scope.'})
+            if customer and customer.lead and not can_access_lead(user, customer.lead):
+                raise serializers.ValidationError({'customer': 'This customer is outside your scope.'})
+            assignee = attrs.get('assigned_to', getattr(self.instance, 'assigned_to', None))
+            if not can_manage_leads(user) and assignee and assignee != user:
+                raise serializers.ValidationError({'assigned_to': 'Executives can only assign follow-ups to themselves.'})
 
         # Validation: On creation, follow_up_at cannot be in the past
         follow_up_at = attrs.get('follow_up_at')

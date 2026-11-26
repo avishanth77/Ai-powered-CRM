@@ -1,3 +1,6 @@
+import re
+
+from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
@@ -82,8 +85,13 @@ class AuthenticationTests(TestCase):
         # 2. Verify OTP was set in database
         self.user.refresh_from_db()
         self.assertTrue(self.user.reset_otp)
-        self.assertEqual(len(self.user.reset_otp), 6)
-        otp = self.user.reset_otp
+        self.assertEqual(len(self.user.reset_otp), 64)
+        self.assertEqual(mail.outbox[-1].to, [self.user.email])
+        otp = re.search(r'\b[0-9]{6}\b', mail.outbox[-1].body).group()
+        self.assertNotEqual(otp, self.user.reset_otp)
+        unknown = self.client.post('/api/auth/forgot-password/', {'email': 'unknown@example.com'})
+        self.assertEqual(unknown.status_code, forgot_res.status_code)
+        self.assertEqual(unknown.data, forgot_res.data)
 
         # 3. Test wrong code fails
         wrong_code_res = self.client.post('/api/auth/reset-password/', {
@@ -115,6 +123,33 @@ class AuthenticationTests(TestCase):
         })
         self.assertEqual(login_res.status_code, status.HTTP_200_OK)
         self.assertTrue(login_res.data['success'])
+
+
+    def test_public_admin_bootstrap_is_unavailable(self):
+        self.assertEqual(self.client.get('/api/auth/bootstrap-admin/').status_code, 404)
+        self.assertEqual(self.client.post('/api/auth/bootstrap-admin/', {}).status_code, 404)
+
+    def test_authentication_rejects_unusable_password(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=['password'])
+        response = self.client.post('/api/auth/login/', {
+            'email': self.user.email, 'password': 'Password@123',
+        })
+        self.assertEqual(response.status_code, 401)
+
+    def test_password_reset_stops_after_five_wrong_codes(self):
+        self.client.post('/api/auth/forgot-password/', {'email': self.user.email})
+        code = re.search(r'\b[0-9]{6}\b', mail.outbox[-1].body).group()
+        payload = {
+            'email': self.user.email,
+            'code': '000000',
+            'new_password': 'Testing-Secure@2026',
+            'confirm_new_password': 'Testing-Secure@2026',
+        }
+        for _ in range(5):
+            self.assertEqual(self.client.post('/api/auth/reset-password/', payload).status_code, 400)
+        payload['code'] = code
+        self.assertEqual(self.client.post('/api/auth/reset-password/', payload).status_code, 400)
 
 
 class StaffTargetTests(TestCase):

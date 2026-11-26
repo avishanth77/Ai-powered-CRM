@@ -1,4 +1,5 @@
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
@@ -14,10 +15,12 @@ class Command(BaseCommand):
     help = 'Seeds database with realistic CRM data for development, testing, and live demo.'
 
     def handle(self, *args, **options):
+        if not settings.DEBUG:
+            raise CommandError("Demo data can only be seeded in a development environment.")
         self.stdout.write("Starting CRM Lite database seeding...")
 
         # 1. Create Users
-        admin, _ = User.objects.get_or_create(
+        admin, admin_created = User.objects.get_or_create(
             email='admin@crmlite.com',
             defaults={
                 'username': 'admin@crmlite.com',
@@ -29,11 +32,11 @@ class Command(BaseCommand):
                 'is_superuser': True,
             }
         )
-        admin.username = 'admin@crmlite.com'
-        admin.set_password('Admin@123')
-        admin.save()
+        if admin_created:
+            admin.set_unusable_password()
+            admin.save(update_fields=["password"])
 
-        manager, _ = User.objects.get_or_create(
+        manager, manager_created = User.objects.get_or_create(
             email='manager@crmlite.com',
             defaults={
                 'username': 'manager@crmlite.com',
@@ -44,11 +47,11 @@ class Command(BaseCommand):
                 'is_staff': True,
             }
         )
-        manager.username = 'manager@crmlite.com'
-        manager.set_password('Manager@123')
-        manager.save()
+        if manager_created:
+            manager.set_unusable_password()
+            manager.save(update_fields=["password"])
 
-        exec_alex, _ = User.objects.get_or_create(
+        exec_alex, exec_alex_created = User.objects.get_or_create(
             email='alex@crmlite.com',
             defaults={
                 'username': 'alex@crmlite.com',
@@ -58,11 +61,11 @@ class Command(BaseCommand):
                 'phone': '+1 (555) 014-4411',
             }
         )
-        exec_alex.username = 'alex@crmlite.com'
-        exec_alex.set_password('Alex@123')
-        exec_alex.save()
+        if exec_alex_created:
+            exec_alex.set_unusable_password()
+            exec_alex.save(update_fields=["password"])
 
-        exec_sarah, _ = User.objects.get_or_create(
+        exec_sarah, exec_sarah_created = User.objects.get_or_create(
             email='sarah@crmlite.com',
             defaults={
                 'username': 'sarah@crmlite.com',
@@ -72,9 +75,9 @@ class Command(BaseCommand):
                 'phone': '+1 (555) 017-7722',
             }
         )
-        exec_sarah.username = 'sarah@crmlite.com'
-        exec_sarah.set_password('Sarah@123')
-        exec_sarah.save()
+        if exec_sarah_created:
+            exec_sarah.set_unusable_password()
+            exec_sarah.save(update_fields=["password"])
 
         self.stdout.write(self.style.SUCCESS("[OK] Users created (admin@crmlite.com, manager@crmlite.com, alex@crmlite.com, sarah@crmlite.com)"))
 

@@ -7,7 +7,7 @@ from django.db.models import Q
 
 from .models import FollowUp
 from .serializers import FollowUpSerializer, FollowUpCompleteSerializer
-from .permissions import FollowUpPermission
+from .permissions import FollowUpPermission, scope_followups
 from .filters import FollowUpFilter
 from activity.services import log_activity
 from activity.models import ActivityLog
@@ -41,12 +41,7 @@ class FollowUpViewSet(viewsets.ModelViewSet):
         if not user.is_authenticated:
             return qs.none()
 
-        # Admin and Manager can view all team follow-ups
-        if user.role in ['ADMIN', 'MANAGER'] or user.is_superuser:
-            return qs
-
-        # Sales Executive can only view follow-ups assigned to them
-        return qs.filter(assigned_to=user)
+        return scope_followups(qs, user)
 
     def perform_create(self, serializer):
         followup = serializer.save()

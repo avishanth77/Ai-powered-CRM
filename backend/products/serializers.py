@@ -77,6 +77,11 @@ class LeadProductSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'total_price', 'created_at', 'updated_at']
 
+    def validate_lead(self, lead):
+        if self.instance and lead.pk != self.instance.lead_id:
+            raise serializers.ValidationError('A product item cannot be moved to another lead.')
+        return lead
+
     def create(self, validated_data):
         # Auto-fill unit_price if not passed
         if 'unit_price' not in validated_data or validated_data['unit_price'] is None:

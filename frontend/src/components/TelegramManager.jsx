@@ -17,7 +17,6 @@ import {
   MessageSquare,
   ShieldCheck,
   Terminal,
-  Smartphone,
 } from 'lucide-react';
 
 export const TelegramManager = () => {
@@ -50,7 +49,7 @@ export const TelegramManager = () => {
       setGeneratingCode(true);
       const res = await telegramApi.generateLinkCode();
       setCodeData(res.data);
-      showToast('6-digit connection PIN generated!', 'success');
+      showToast('One-time connection code generated!', 'success');
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to generate connection code.'), 'error');
     } finally {
@@ -168,17 +167,6 @@ export const TelegramManager = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <a
-              href="/telegram_mobile.html"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-secondary btn-sm"
-              style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', textDecoration: 'none' }}
-              title="Open Web-based Telegram Mobile Bot Simulator"
-            >
-              <Smartphone size={14} />
-              <span>Mobile Simulator</span>
-            </a>
             <button className="btn btn-secondary btn-sm" onClick={fetchStatus} title="Refresh Status">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
               <span>Refresh</span>
@@ -254,7 +242,7 @@ export const TelegramManager = () => {
                   <div>
                     <h3 style={{ fontSize: '1rem', fontWeight: 600, margin: 0 }}>Connect your Telegram Account</h3>
                     <p className="text-dim" style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem' }}>
-                      Generate a one-time 6-digit PIN to link your Telegram chat securely with your CRM user role.
+                      Generate a one-time code to link your Telegram chat securely with your CRM user role.
                     </p>
                   </div>
                   <button
@@ -264,14 +252,14 @@ export const TelegramManager = () => {
                     style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
                   >
                     <Send size={15} />
-                    <span>{generatingCode ? 'Generating...' : 'Generate Connection PIN'}</span>
+                    <span>{generatingCode ? 'Generating...' : 'Generate Connection Code'}</span>
                   </button>
                 </div>
               ) : (
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
                     <h3 style={{ fontSize: '1rem', fontWeight: 600, margin: 0, color: 'var(--primary)' }}>
-                      🔑 Your 6-Digit Telegram Link PIN
+                      🔑 Your Telegram Link Code
                     </h3>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>Valid for 15 minutes</span>
                   </div>
@@ -290,31 +278,11 @@ export const TelegramManager = () => {
                       marginBottom: '1.25rem',
                     }}
                   >
-                    {codeData.code.split('').map((char, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          width: '42px',
-                          height: '52px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '1.75rem',
-                          fontWeight: 700,
-                          borderRadius: '6px',
-                          background: 'rgba(99, 102, 241, 0.15)',
-                          color: '#818cf8',
-                          border: '1px solid rgba(99, 102, 241, 0.3)',
-                          fontFamily: 'monospace',
-                        }}
-                      >
-                        {char}
-                      </span>
-                    ))}
+                    <code style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{codeData.code}</code>
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={() => copyToClipboard(codeData.code)}
-                      title="Copy PIN"
+                      title="Copy code"
                       style={{ marginLeft: '1rem' }}
                     >
                       <Copy size={15} />
@@ -342,17 +310,7 @@ export const TelegramManager = () => {
                         <ExternalLink size={15} />
                         <span>Open Bot &amp; Auto-Connect (1-Click)</span>
                       </a>
-                      <a
-                        href={`/telegram_mobile.html?pin=${codeData.code}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-secondary"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}
-                        title="Open Telegram Mobile Simulator with this PIN preloaded"
-                      >
-                        <Smartphone size={15} />
-                        <span>Open Mobile Simulator (1-Click)</span>
-                      </a>
+
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -542,7 +500,7 @@ export const TelegramManager = () => {
               Local Testing Without Public HTTPS or Ngrok
             </h4>
             <p className="text-dim" style={{ margin: '0 0 0.5rem 0', fontSize: '0.825rem', lineHeight: 1.5 }}>
-              To test the bot locally on your development machine, configure your <code>TELEGRAM_BOT_TOKEN</code> in <code>backend/.env</code> and run:
+              To test the bot locally on your development machine, configure <code>ENABLE_TELEGRAM</code>, <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_WEBHOOK_SECRET</code> in <code>backend/.env</code> and run:
             </p>
             <div
               style={{

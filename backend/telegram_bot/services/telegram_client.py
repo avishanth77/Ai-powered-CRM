@@ -20,7 +20,7 @@ class TelegramClient:
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.token and len(self.token.strip()) > 10)
+        return bool(settings.ENABLE_TELEGRAM and self.token and len(self.token.strip()) > 10)
 
     def _make_request(self, endpoint: str, payload: Optional[Dict[str, Any]] = None, timeout: int = 6) -> Dict[str, Any]:
         """Performs HTTPS POST or GET request to Telegram API."""

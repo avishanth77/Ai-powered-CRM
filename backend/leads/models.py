@@ -1103,3 +1103,15 @@ class LeadAssignmentRule(models.Model):
         return f"Rule #{self.order}: {self.name} ({self.strategy})"
 
 
+
+
+class WebsiteInquiry(models.Model):
+    """Unverified repeat contact, stored independently of the existing lead."""
+
+    name = models.TextField(blank=True)
+    email = models.TextField(blank=True)
+    phone = models.TextField(blank=True)
+    company_name = models.TextField(blank=True)
+    subject = models.TextField(blank=True)
+    message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

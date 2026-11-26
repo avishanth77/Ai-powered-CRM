@@ -124,16 +124,10 @@ class ChangePasswordSerializer(serializers.Serializer):
 class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
 
-    def validate_email(self, value):
-        normalized_email = value.lower().strip()
-        if not User.objects.filter(email__iexact=normalized_email).exists():
-            raise serializers.ValidationError("No account found with this email address.")
-        return normalized_email
-
 
 class ResetPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False)
-    code = serializers.CharField(required=False, allow_blank=True)
+    code = serializers.RegexField(r'\A[0-9]{6}\Z', required=False)
     uid = serializers.CharField(required=False, allow_blank=True)
     token = serializers.CharField(required=False, allow_blank=True)
     new_password = serializers.CharField(required=True, write_only=True, validators=[validate_password])

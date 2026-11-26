@@ -8,7 +8,6 @@ CRM Lite follows a modern, decoupled client-server architecture built for high p
 graph TD
     Client[React + Vite Single Page Application] -->|JWT in Authorization Header| ReverseProxy[API Gateway / Nginx]
     ReverseProxy -->|Port 8000| DjangoDRF[Django REST Framework Backend]
-    ReverseProxy -->|Port 8001 / Microservice| FastAPISearch[FastAPI Federated Search]
     
     DjangoDRF --> AuthModule[accounts: JWT, Custom User, RBAC]
     DjangoDRF --> LeadsModule[leads: Pipeline, Sources, Notes]
@@ -18,7 +17,6 @@ graph TD
     DjangoDRF --> ActivityModule[activity: Event-driven Audit Logs]
     
     DjangoDRF --> Database[(PostgreSQL / SQLite Database)]
-    FastAPISearch --> Database
 ```
 
 ## 2. Key Technology Components
@@ -36,10 +34,6 @@ graph TD
 - **HTTP Client**: Axios with automated token refresh interceptor
 - **Styling**: Vanilla/Plain CSS with custom design tokens, dark mode glassmorphism, responsive breakpoints, and custom typography (`Plus Jakarta Sans` & `Outfit`).
 - **Icons**: `lucide-react`
-
-### Microservice (Optional Search Engine)
-- **Framework**: FastAPI + Uvicorn
-- **Purpose**: Sub-10ms global federated search across Leads and Customers.
 
 ---
 

@@ -1,5 +1,5 @@
 import io
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import status
@@ -111,7 +111,7 @@ class SecurityAppSecTests(TestCase):
             'subject': 'Spam subject',
             'message': 'Spam body'
         }, format='json')
-        self.assertIn(res.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_open_email_relay_blocked_for_regular_user(self):
         """Non-admin user cannot use email test relay."""
@@ -121,7 +121,7 @@ class SecurityAppSecTests(TestCase):
             'subject': 'Spam',
             'message': 'Spam'
         }, format='json')
-        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_lead_product_idor_blocked_for_unauthorized_exec(self):
         """Executive cannot attach or mutate products on leads assigned to another executive."""
@@ -146,6 +146,7 @@ class SecurityAppSecTests(TestCase):
         res_get = self.client.get(f'/api/lead-products/{lead_product.id}/')
         self.assertEqual(res_get.status_code, status.HTTP_404_NOT_FOUND)
 
+    @override_settings(ENABLE_CALL_AUDIO=True)
     def test_audio_file_upload_extension_validation(self):
         """CallSummaryRequestSerializer rejects dangerous/unsupported file types."""
         fake_executable = SimpleUploadedFile("malicious.exe", b"MZ\x90\x00\x03\x00\x00\x00", content_type="application/octet-stream")

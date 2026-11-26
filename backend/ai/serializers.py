@@ -1,9 +1,19 @@
 from rest_framework import serializers
+from rest_framework.reverse import reverse
+from .audio import validated_audio_mime
 from .models import Call
-from leads.models import Lead
+from leads.permissions import can_access_lead
+
+
+def validate_audio_upload(value):
+    try:
+        validated_audio_mime(value)
+    except ValueError as error:
+        raise serializers.ValidationError(str(error)) from error
 
 
 class CallSerializer(serializers.ModelSerializer):
+    audio_file = serializers.FileField(required=False, allow_null=True, validators=[validate_audio_upload])
     lead_name = serializers.CharField(source='lead.name', read_only=True)
     lead_company = serializers.CharField(source='lead.company_name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
@@ -43,11 +53,19 @@ class CallSerializer(serializers.ModelSerializer):
             return name or obj.created_by.email
         return 'System'
 
-    def create(self, validated_data):
+    def validate_lead(self, lead):
         request = self.context.get('request')
-        if request and request.user.is_authenticated:
-            validated_data['created_by'] = request.user
-        return super().create(validated_data)
+        if request and not can_access_lead(request.user, lead):
+            raise serializers.ValidationError('This lead is outside your scope.')
+        if self.instance and lead.pk != self.instance.lead_id:
+            raise serializers.ValidationError('A call cannot be moved to another lead.')
+        return lead
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.audio_file:
+            data['audio_file'] = reverse('calls-audio', args=[instance.pk], request=self.context.get('request'))
+        return data
 
 
 class AIChatRequestSerializer(serializers.Serializer):
@@ -61,29 +79,13 @@ class AIChatRequestSerializer(serializers.Serializer):
 
 
 class CallSummaryRequestSerializer(serializers.Serializer):
-    ALLOWED_AUDIO_EXTENSIONS = ('.mp3', '.wav', '.m4a', '.ogg', '.webm', '.flac', '.aac')
-    MAX_AUDIO_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
-
     lead_id = serializers.IntegerField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, default='')
-    audio_file = serializers.FileField(required=False, allow_null=True)
+    audio_file = serializers.FileField(required=False, allow_null=True, validators=[validate_audio_upload])
     call_type = serializers.CharField(required=False, default='Outbound')
     duration_seconds = serializers.IntegerField(required=False, default=0)
     call_id = serializers.IntegerField(required=False, allow_null=True)
 
-    def validate_audio_file(self, value):
-        if value:
-            import os
-            ext = os.path.splitext(value.name)[1].lower()
-            if ext not in self.ALLOWED_AUDIO_EXTENSIONS:
-                raise serializers.ValidationError(
-                    f"Unsupported audio format '{ext}'. Allowed: {', '.join(self.ALLOWED_AUDIO_EXTENSIONS)}"
-                )
-            if value.size > self.MAX_AUDIO_SIZE_BYTES:
-                raise serializers.ValidationError(
-                    f"Audio file exceeds 50MB limit ({value.size / (1024*1024):.1f}MB received)."
-                )
-        return value
 
 
 class UpdateTranscriptSerializer(serializers.Serializer):

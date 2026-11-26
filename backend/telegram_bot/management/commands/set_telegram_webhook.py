@@ -1,7 +1,7 @@
 import json
 import urllib.request
 import logging
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from telegram_bot.services.telegram_client import TelegramClient
 
@@ -36,6 +36,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if not settings.ENABLE_TELEGRAM:
+            raise CommandError('Telegram is disabled.')
         client = TelegramClient()
 
         if not client.is_configured:
@@ -96,7 +98,9 @@ class Command(BaseCommand):
             else:
                 target_url = f"{target_url}/api/telegram/webhook/"
 
-        secret_token = options.get('secret') or getattr(settings, 'TELEGRAM_WEBHOOK_SECRET', '')
+        secret_token = settings.TELEGRAM_WEBHOOK_SECRET
+        if options.get('secret') and options['secret'] != secret_token:
+            raise CommandError('The webhook secret must match the configured TELEGRAM_WEBHOOK_SECRET.')
 
         self.stdout.write(f"\n📡 Registering webhook with Telegram API...")
         self.stdout.write(f"   Target URL: {target_url}")
