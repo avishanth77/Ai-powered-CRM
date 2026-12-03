@@ -7,7 +7,6 @@ import os
 import requests
 from django.conf import settings
 from django.core.mail.backends.base import BaseEmailBackend
-from django.core.mail.backends.smtp import EmailBackend as SmtpEmailBackend
 
 logger = logging.getLogger(__name__)
 
@@ -15,49 +14,21 @@ logger = logging.getLogger(__name__)
 class ResendEmailBackend(BaseEmailBackend):
     """
     Sends email via Resend's HTTPS REST API (Port 443).
-    If RESEND_API_KEY is not configured, transparently delegates to Django's standard SMTP EmailBackend.
     """
 
     def __init__(self, fail_silently=False, **kwargs):
         super().__init__(fail_silently=fail_silently, **kwargs)
         self.api_key = (getattr(settings, 'RESEND_API_KEY', '') or os.environ.get('RESEND_API_KEY', '')).strip()
         self.resend_from = (getattr(settings, 'RESEND_FROM_EMAIL', '') or os.environ.get('RESEND_FROM_EMAIL', 'CRM Lite <onboarding@resend.dev>')).strip()
-        # Initialize standard SMTP backend as fallback
-        self.smtp_fallback = SmtpEmailBackend(fail_silently=fail_silently, **kwargs)
 
     def send_messages(self, email_messages):
         if not email_messages:
             return 0
 
-        # Dynamically refresh key if not yet set
         if not self.api_key:
-            self.api_key = (getattr(settings, 'RESEND_API_KEY', '') or os.environ.get('RESEND_API_KEY', '')).strip()
-
-        # If Resend API key is not configured:
-        if not self.api_key:
-            is_render = getattr(settings, 'IS_RENDER', False) or os.environ.get('RENDER', '').lower() in ('true', '1')
-            if is_render:
-                err_msg = (
-                    "RESEND_API_KEY is missing from Render Environment Variables. "
-                    "Render blocks SMTP port 587 on its free tier. "
-                    "Please add RESEND_API_KEY in Render Dashboard -> Environment to send emails."
-                )
-                logger.error(err_msg)
-                if not self.fail_silently:
-                    raise RuntimeError(err_msg)
-                return 0
-
-            logger.debug("RESEND_API_KEY not configured; attempting fallback to local SMTP EmailBackend.")
-            try:
-                return self.smtp_fallback.send_messages(email_messages)
-            except OSError as err:
-                err_str = str(err)
-                if '101' in err_str or 'unreachable' in err_str.lower() or 'timed out' in err_str.lower():
-                    raise RuntimeError(
-                        "SMTP Port 587 is blocked by firewall (Errno 101). "
-                        "Please set RESEND_API_KEY to send emails via HTTPS port 443."
-                    ) from err
-                raise
+            if not self.fail_silently:
+                raise RuntimeError('Resend requires RESEND_API_KEY.')
+            return 0
 
         num_sent = 0
         endpoint = "https://api.resend.com/emails"

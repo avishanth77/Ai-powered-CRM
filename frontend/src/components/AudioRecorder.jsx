@@ -9,17 +9,36 @@ export const AudioRecorder = ({ onRecordingComplete, onRecordingReset, disabled 
   const [error, setError] = useState(null);
 
   const mediaRecorderRef = useRef(null);
+  const streamRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerIntervalRef = useRef(null);
   const audioPlayerRef = useRef(null);
 
+  const releaseStream = () => {
+    if (streamRef.current) {
+      try {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      } catch (err) {
+        // Track already stopped or released
+      }
+      streamRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
       }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch (err) {
+          // ignore
+        }
+      }
+      releaseStream();
     };
   }, [audioUrl]);
 
@@ -38,6 +57,7 @@ export const AudioRecorder = ({ onRecordingComplete, onRecordingReset, disabled 
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       audioChunksRef.current = [];
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
@@ -51,10 +71,13 @@ export const AudioRecorder = ({ onRecordingComplete, onRecordingReset, disabled 
       mediaRecorder.onstop = () => {
         const mimeType = mediaRecorder.mimeType || 'audio/webm';
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (audioUrl) {
+          URL.revokeObjectURL(audioUrl);
+        }
         const url = URL.createObjectURL(audioBlob);
         setAudioUrl(url);
 
-        stream.getTracks().forEach((track) => track.stop());
+        releaseStream();
 
         if (onRecordingComplete) {
           onRecordingComplete(audioBlob, recordingSeconds);
@@ -69,6 +92,7 @@ export const AudioRecorder = ({ onRecordingComplete, onRecordingReset, disabled 
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch (err) {
+      releaseStream();
       console.warn('Microphone access error:', err);
       setError('Microphone access was denied. Please allow microphone permission or upload an audio file.');
     }
@@ -82,9 +106,11 @@ export const AudioRecorder = ({ onRecordingComplete, onRecordingReset, disabled 
         clearInterval(timerIntervalRef.current);
       }
     }
+    releaseStream();
   };
 
   const resetRecording = () => {
+    releaseStream();
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);
       setAudioUrl(null);

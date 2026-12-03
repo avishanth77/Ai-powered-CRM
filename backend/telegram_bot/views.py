@@ -1,9 +1,7 @@
 import logging
-import time
-import uuid
-from typing import Optional, Dict, Any, List
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.http import Http404
+from django.utils.crypto import constant_time_compare
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import permissions, status
@@ -23,29 +21,34 @@ from .services.telegram_handler import TelegramUpdateHandler
 logger = logging.getLogger(__name__)
 
 
+class TelegramEnabledMixin:
+    def initial(self, request, *args, **kwargs):
+        if not settings.ENABLE_TELEGRAM:
+            raise Http404
+        super().initial(request, *args, **kwargs)
+
+
 @method_decorator(csrf_exempt, name='dispatch')
-class TelegramWebhookView(APIView):
+class TelegramWebhookView(TelegramEnabledMixin, APIView):
     """
     POST /api/telegram/webhook/
     Public webhook receiver for Telegram Bot updates.
-    Verifies optional secret header X-Telegram-Bot-Api-Secret-Token.
+    Requires the configured secret header X-Telegram-Bot-Api-Secret-Token.
     """
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
 
     def post(self, request, *args, **kwargs):
-        # 1. Verify webhook secret header if configured
-        configured_secret = getattr(settings, 'TELEGRAM_WEBHOOK_SECRET', '')
-        if configured_secret:
-            incoming_secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token', '')
-            if incoming_secret != configured_secret:
-                logger.warning("[TelegramWebhook] Rejected unauthorized webhook request (invalid secret token).")
-                return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
+        incoming_secret = request.headers.get('X-Telegram-Bot-Api-Secret-Token', '')
+        if not settings.TELEGRAM_WEBHOOK_SECRET or not constant_time_compare(
+            incoming_secret, settings.TELEGRAM_WEBHOOK_SECRET,
+        ):
+            logger.warning('Rejected unauthorized Telegram webhook request.')
+            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
 
-        # 2. Extract and handle update
-        update_data = request.data or {}
-        if not update_data:
-            return Response({'ok': True}, status=status.HTTP_200_OK)
+        update_data = request.data
+        if not isinstance(update_data, dict):
+            return Response({'error': 'Invalid update'}, status=status.HTTP_400_BAD_REQUEST)
 
         handler = TelegramUpdateHandler()
         handler.handle_update(update_data)
@@ -53,7 +56,7 @@ class TelegramWebhookView(APIView):
         return Response({'ok': True}, status=status.HTTP_200_OK)
 
 
-class TelegramStatusView(APIView):
+class TelegramStatusView(TelegramEnabledMixin, APIView):
     """
     GET /api/telegram/status/
     Returns Telegram connection status and notification preferences for current user.
@@ -70,10 +73,10 @@ class TelegramStatusView(APIView):
         })
 
 
-class TelegramGenerateLinkCodeView(APIView):
+class TelegramGenerateLinkCodeView(TelegramEnabledMixin, APIView):
     """
     POST /api/telegram/generate-link-code/
-    Generates a fresh 6-digit one-time PIN and deep link for the user to connect Telegram.
+    Generates a fresh one-time code and deep link for the user to connect Telegram.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -86,7 +89,7 @@ class TelegramGenerateLinkCodeView(APIView):
 
         return Response({
             'success': True,
-            'message': '6-digit connection PIN generated. Valid for 15 minutes.',
+            'message': 'One-time connection code generated. Valid for 15 minutes.',
             'data': {
                 'code': code,
                 'bot_username': f"@{bot_username}",
@@ -96,7 +99,7 @@ class TelegramGenerateLinkCodeView(APIView):
         })
 
 
-class TelegramUpdatePreferencesView(APIView):
+class TelegramUpdatePreferencesView(TelegramEnabledMixin, APIView):
     """
     POST /api/telegram/preferences/
     Updates Telegram push notification toggles for the user.
@@ -117,7 +120,7 @@ class TelegramUpdatePreferencesView(APIView):
         })
 
 
-class TelegramDisconnectView(APIView):
+class TelegramDisconnectView(TelegramEnabledMixin, APIView):
     """
     POST /api/telegram/disconnect/
     Unlinks the current user's Telegram account from the CRM.
@@ -135,7 +138,7 @@ class TelegramDisconnectView(APIView):
         })
 
 
-class TelegramSendTestMessageView(APIView):
+class TelegramSendTestMessageView(TelegramEnabledMixin, APIView):
     """
     POST /api/telegram/test-message/
     Dispatches a test notification message to the user's connected Telegram chat.
@@ -175,271 +178,3 @@ class TelegramSendTestMessageView(APIView):
                 'success': False,
                 'message': f"Telegram API error: {res.get('description', 'Unknown error')}"
             }, status=status.HTTP_502_BAD_GATEWAY)
-
-
-class CaptureTelegramClient:
-    """
-    In-memory mock TelegramClient for mobile UI simulator and automated tests.
-    Intercepts outgoing Telegram calls (sendMessage, editMessageText, answerCallbackQuery)
-    and stores them in an array to be returned to the simulator UI as JSON events.
-    """
-
-    def __init__(self):
-        self.events: List[Dict[str, Any]] = []
-        self.last_toast: Optional[Dict[str, Any]] = None
-        self._next_msg_id = 2000
-
-    @property
-    def is_configured(self) -> bool:
-        return True
-
-    def send_message(
-        self,
-        chat_id: int,
-        text: str,
-        reply_markup: Optional[Dict[str, Any]] = None,
-        parse_mode: str = 'HTML',
-        disable_web_page_preview: bool = True
-    ) -> Dict[str, Any]:
-        self._next_msg_id += 1
-        event = {
-            'type': 'message',
-            'message_id': self._next_msg_id,
-            'chat_id': chat_id,
-            'text': text,
-            'reply_markup': reply_markup,
-            'parse_mode': parse_mode,
-            'timestamp': int(time.time()),
-        }
-        self.events.append(event)
-        return {'ok': True, 'result': event}
-
-    def send_inline_keyboard(
-        self,
-        chat_id: int,
-        text: str,
-        buttons: List[List[Dict[str, str]]],
-        parse_mode: str = 'HTML'
-    ) -> Dict[str, Any]:
-        return self.send_message(
-            chat_id=chat_id,
-            text=text,
-            reply_markup={'inline_keyboard': buttons},
-            parse_mode=parse_mode
-        )
-
-    def edit_message_text(
-        self,
-        chat_id: int,
-        message_id: int,
-        text: str,
-        reply_markup: Optional[Dict[str, Any]] = None,
-        parse_mode: str = 'HTML'
-    ) -> Dict[str, Any]:
-        event = {
-            'type': 'edit',
-            'message_id': message_id,
-            'chat_id': chat_id,
-            'text': text,
-            'reply_markup': reply_markup,
-            'parse_mode': parse_mode,
-            'timestamp': int(time.time()),
-        }
-        self.events.append(event)
-        return {'ok': True, 'result': event}
-
-    def answer_callback_query(
-        self,
-        callback_query_id: str,
-        text: Optional[str] = None,
-        show_alert: bool = False
-    ) -> Dict[str, Any]:
-        if text:
-            self.last_toast = {
-                'text': text,
-                'show_alert': show_alert
-            }
-        return {'ok': True}
-
-    def delete_message(self, chat_id: int, message_id: int) -> Dict[str, Any]:
-        self.events.append({
-            'type': 'delete',
-            'message_id': message_id,
-            'chat_id': chat_id,
-        })
-        return {'ok': True}
-
-
-@method_decorator(csrf_exempt, name='dispatch')
-class TelegramSimulateView(APIView):
-    """
-    POST /api/telegram/simulate/
-    Interactive Telegram Simulator endpoint for the HTML Mobile UI.
-    Runs text messages and inline keyboard callback queries through TelegramUpdateHandler
-    and returns recorded outgoing bot events.
-    """
-    permission_classes = [permissions.AllowAny]
-    authentication_classes = []
-
-    def get(self, request, *args, **kwargs):
-        """Returns connection status of the simulated chat_id."""
-        chat_id_param = request.query_params.get('chat_id', '888123456')
-        try:
-            chat_id = int(chat_id_param)
-        except (ValueError, TypeError):
-            chat_id = 888123456
-
-        profile = TelegramProfile.objects.filter(chat_id=chat_id, is_verified=True).select_related('user').first()
-        bot_username = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'mycrm_sales_copilot_bot')
-
-        return Response({
-            'success': True,
-            'chat_id': chat_id,
-            'bot_username': f"@{bot_username.lstrip('@')}",
-            'is_verified': bool(profile),
-            'crm_user': {
-                'email': profile.user.email,
-                'name': profile.user.get_full_name() or profile.user.email,
-                'role': profile.user.role,
-            } if profile else None,
-        })
-
-    def post(self, request, *args, **kwargs):
-        data = request.data or {}
-        text = (data.get('text') or '').strip()
-        pin = (data.get('pin') or '').strip()
-        action = data.get('action')
-        callback_data = data.get('callback_data')
-        chat_id_val = data.get('chat_id') or 888123456
-        username = data.get('username') or 'sales_rep'
-        first_name = data.get('first_name') or 'Alex'
-        last_name = data.get('last_name') or 'Morgan'
-        message_id = data.get('message_id') or 1000
-
-        try:
-            chat_id = int(chat_id_val)
-        except (ValueError, TypeError):
-            chat_id = 888123456
-
-        User = get_user_model()
-
-        # Handle explicit actions (reset or auto-connect admin)
-        if action == 'reset':
-            TelegramProfile.objects.filter(chat_id=chat_id).update(chat_id=None, is_verified=False)
-            return Response({
-                'success': True,
-                'chat_id': chat_id,
-                'is_verified': False,
-                'message': 'Simulated Telegram chat unlinked.',
-                'events': []
-            })
-
-        if action == 'connect_admin':
-            admin_user = User.objects.filter(is_superuser=True).first() or User.objects.filter(email='admin@crmlite.com').first()
-            if admin_user:
-                profile, _ = TelegramProfile.objects.get_or_create(user=admin_user)
-                profile.chat_id = chat_id
-                profile.telegram_username = username
-                profile.first_name = first_name
-                profile.last_name = last_name
-                profile.is_verified = True
-                profile.verification_code = None
-                profile.save()
-
-        # Handle direct PIN entry helper
-        if pin and not text:
-            text = f"/connect {pin}"
-
-        # If user passed auto_connect_email
-        auto_connect_email = data.get('auto_connect_email')
-        if auto_connect_email:
-            target_user = User.objects.filter(email=auto_connect_email).first()
-            if target_user:
-                profile, _ = TelegramProfile.objects.get_or_create(user=target_user)
-                profile.chat_id = chat_id
-                profile.telegram_username = username
-                profile.first_name = first_name
-                profile.last_name = last_name
-                profile.is_verified = True
-                profile.verification_code = None
-                profile.save()
-
-        capture_client = CaptureTelegramClient()
-        handler = TelegramUpdateHandler(client=capture_client)
-
-        now_ts = int(time.time())
-        if callback_data:
-            update = {
-                'update_id': now_ts,
-                'callback_query': {
-                    'id': f"cb_{uuid.uuid4().hex[:8]}",
-                    'from': {
-                        'id': chat_id,
-                        'is_bot': False,
-                        'first_name': first_name,
-                        'last_name': last_name,
-                        'username': username,
-                    },
-                    'message': {
-                        'message_id': message_id,
-                        'chat': {
-                            'id': chat_id,
-                            'first_name': first_name,
-                            'username': username,
-                            'type': 'private'
-                        },
-                        'text': data.get('message_text', '')
-                    },
-                    'data': callback_data
-                }
-            }
-        elif text:
-            update = {
-                'update_id': now_ts,
-                'message': {
-                    'message_id': message_id,
-                    'from': {
-                        'id': chat_id,
-                        'is_bot': False,
-                        'first_name': first_name,
-                        'last_name': last_name,
-                        'username': username,
-                    },
-                    'chat': {
-                        'id': chat_id,
-                        'first_name': first_name,
-                        'username': username,
-                        'type': 'private'
-                    },
-                    'text': text,
-                    'date': now_ts
-                }
-            }
-        elif action == 'connect_admin':
-            # Send initial greeting for newly connected admin
-            handler._send_account_status(chat_id, profile)
-            update = None
-        else:
-            return Response({'success': False, 'message': 'Neither text, callback_data, nor valid action provided.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if update:
-            handler.handle_update(update)
-
-        # Check updated verification state
-        active_profile = TelegramProfile.objects.filter(chat_id=chat_id, is_verified=True).select_related('user').first()
-        bot_username = getattr(settings, 'TELEGRAM_BOT_USERNAME', 'mycrm_sales_copilot_bot')
-
-        return Response({
-            'success': True,
-            'chat_id': chat_id,
-            'bot_username': f"@{bot_username.lstrip('@')}",
-            'is_verified': bool(active_profile),
-            'crm_user': {
-                'email': active_profile.user.email,
-                'name': active_profile.user.get_full_name() or active_profile.user.email,
-                'role': active_profile.user.role,
-            } if active_profile else None,
-            'events': capture_client.events,
-            'toast': capture_client.last_toast
-        })
-

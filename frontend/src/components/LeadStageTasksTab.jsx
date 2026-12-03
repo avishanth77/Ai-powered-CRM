@@ -493,14 +493,16 @@ export default function LeadStageTasksTab({
               <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsAddModalOpen(true)}
-              className="btn-add-stage-task"
-            >
-              <Plus size={15} />
-              <span>Add Stage Task</span>
-            </button>
+            {isManagerOrAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(true)}
+                className="btn-add-stage-task"
+              >
+                <Plus size={15} />
+                <span>Add Stage Task</span>
+              </button>
+            )}
           </div>
         </div>
 

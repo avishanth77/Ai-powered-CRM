@@ -421,12 +421,12 @@ class NotificationService:
         now = timezone.now()
         upcoming_window = now + timedelta(days=2)
 
-        # 1. Overdue follow-ups
+        # 1. Overdue follow-ups (bounded to latest 50 to prevent unbounded query execution)
         overdue_qs = FollowUp.objects.filter(
             assigned_to=user,
             status=FollowUp.Status.PENDING,
             follow_up_at__lt=now
-        ).select_related('lead', 'customer')
+        ).select_related('lead', 'customer').order_by('-follow_up_at')[:50]
 
         for fu in overdue_qs:
             exists = Notification.objects.filter(
@@ -452,12 +452,12 @@ class NotificationService:
                     allow_self=True
                 )
 
-        # 2. Due soon follow-ups (next 48 hours)
+        # 2. Due soon follow-ups (next 48 hours, bounded to 50)
         due_soon_qs = FollowUp.objects.filter(
             assigned_to=user,
             status=FollowUp.Status.PENDING,
             follow_up_at__range=(now, upcoming_window)
-        ).select_related('lead', 'customer')
+        ).select_related('lead', 'customer').order_by('follow_up_at')[:50]
 
         for fu in due_soon_qs:
             exists = Notification.objects.filter(

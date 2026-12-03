@@ -1,4 +1,5 @@
 from django.contrib import admin
+from .models import WebsiteInquiry
 from .models import LeadSource, Pipeline, LeadStage, Lead, LeadNote, LeadHandover
 
 class LeadNoteInline(admin.TabularInline):
@@ -47,3 +48,13 @@ class LeadNoteAdmin(admin.ModelAdmin):
     search_fields = ('lead__name', 'note_text', 'user__email')
     readonly_fields = ('created_at',)
 
+
+
+@admin.register(WebsiteInquiry)
+class WebsiteInquiryAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'name', 'email', 'subject')
+    ordering = ('-created_at',)
+    readonly_fields = ('created_at', 'name', 'email', 'phone', 'company_name', 'subject', 'message')
+
+    def has_add_permission(self, request):
+        return False

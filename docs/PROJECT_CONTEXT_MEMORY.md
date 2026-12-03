@@ -105,12 +105,10 @@ python backend/manage.py runserver 127.0.0.1:8000
 npm --prefix frontend run dev -- --port 5174
 ```
 
-### Default Credentials & Test Accounts
-| Role | Email Address | Password | Permissions |
-| :--- | :--- | :--- | :--- |
-| **Super Admin** | `admin@crmlite.com` | `Admin@123` (or `admin12345`) | Full system access, settings, stages, users, assignment rules |
-| **Sales Manager** | `manager@crmlite.com` | `Manager@123` | Pipeline override, task reassignment, conversions, reports |
-| **Sales Executive** | `sales@crmlite.com` | `Sales@123` | Assigned lead operations, stage tasks, ICP questions, notes |
+### Test Accounts
+
+Create the first administrator with `python backend/manage.py createsuperuser`.
+Provision separate manager and executive accounts with unique credentials to verify role boundaries.
 
 ---
 

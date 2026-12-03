@@ -53,7 +53,7 @@ The frontend is a decoupled Single Page Application (SPA) built with **Vite** an
 | **Root Directory** | `frontend` | Points Vercel build to the `frontend/` subdirectory |
 | **Build Command** | `npm run build` | Compiles JavaScript/CSS into `frontend/dist/` |
 | **Output Directory** | `dist` | Production assets folder |
-| **Node.js Version** | `18.x` or `20.x` | Modern LTS Node environment |
+| **Node.js Version** | `24.x` | Compatible LTS Node environment |
 
 ### SPA Routing (`vercel.json`)
 Because React Router handles routing in the browser (`/dashboard`, `/leads`, `/pipeline`, `/chat`, etc.), reloading non-root paths on a static server would result in 404 errors. This is solved by the `frontend/vercel.json` file:
@@ -112,29 +112,10 @@ python manage.py collectstatic --noinput
 
 # 3. Apply database migrations
 python manage.py migrate
-
-# 4. Bootstrap Superuser (Preserving credentials on rebuilds)
-python -c "
-import os, django
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
-django.setup()
-from django.contrib.auth import get_user_model
-User = get_user_model()
-email = os.getenv('DJANGO_SUPERUSER_EMAIL', 'admin@crm.com').strip()
-username = os.getenv('DJANGO_SUPERUSER_USERNAME', 'admin').strip()
-password = os.getenv('DJANGO_SUPERUSER_PASSWORD', 'admin12345').strip()
-user = User.objects.filter(is_superuser=True).first()
-if not user:
-    user = User.objects.create_superuser(email=email, username=username, password=password, first_name='Admin', last_name='User')
-    print(f'==> INITIAL SUPERUSER CREATED: username: {username} | email: {email}')
-else:
-    if not user.is_staff or not user.is_superuser:
-        user.is_staff = True
-        user.is_superuser = True
-        user.save(update_fields=['is_staff', 'is_superuser'])
-    print(f'==> Superuser {user.email} already exists. Existing password preserved.')
-"
 ```
+
+Create the initial administrator through `python manage.py createsuperuser` in a trusted management session.
+Use a unique credential and keep it out of build-time configuration.
 
 ### Static File Handling via WhiteNoise
 Render web services do not have a dedicated Nginx front-proxy by default. Static files (`admin/`, `rest_framework/`) are compressed and served directly by Python through **WhiteNoise**:
@@ -241,8 +222,6 @@ CSRF_TRUSTED_ORIGINS = [
 | `RESEND_FROM_EMAIL` | **Yes** | `CRM Lite <onboarding@resend.dev>` | Verified sender address |
 | `JWT_ACCESS_LIFETIME_MINUTES` | No | `60` | Access token lifespan |
 | `JWT_REFRESH_LIFETIME_DAYS` | No | `7` | Refresh token lifespan |
-| `DJANGO_SUPERUSER_EMAIL` | No | `admin@crmlite.com` | Initial admin account email |
-| `DJANGO_SUPERUSER_PASSWORD` | No | `YourSecurePass123!` | Initial admin account password |
 | `GEMINI_API_KEY` | No | `AIzaSy...` | Powers AI Copilot & summaries |
 
 ### Frontend (Vercel Dashboard -> Settings -> Environment Variables)

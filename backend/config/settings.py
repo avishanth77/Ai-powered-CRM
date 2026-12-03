@@ -4,19 +4,32 @@ Django settings for CRM Lite project.
 from pathlib import Path
 from datetime import timedelta
 import os
+import re
 import dj_database_url
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env
-load_dotenv(BASE_DIR / '.env', override=True)
+load_dotenv(BASE_DIR / '.env')
 
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-crm-lite-super-secret-key-change-in-production-2026!#')
-DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 't')
+DEBUG = os.getenv('DEBUG', '').lower() in ('true', '1', 't')
+SECRET_KEY = os.getenv('SECRET_KEY', '').strip()
+if not DEBUG and (
+    len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith('django-insecure-')
+):
+    raise ImproperlyConfigured('A strong SECRET_KEY is required when DEBUG is disabled.')
+if DEBUG and not SECRET_KEY:
+    SECRET_KEY = 'django-insecure-local-development-only'
 
-ALLOWED_HOSTS = ['*'] if DEBUG else [host.strip() for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,.onrender.com,.vercel.app').split(',') if host.strip()]
+ALLOWED_HOSTS = [host.strip() for host in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if host.strip()]
+
+ENABLE_PUBLIC_LEAD_INTAKE = os.getenv('ENABLE_PUBLIC_LEAD_INTAKE', '').lower() in ('true', '1', 't')
+ENABLE_AI = os.getenv('ENABLE_AI', '').lower() in ('true', '1', 't')
+ENABLE_CALL_AUDIO = os.getenv('ENABLE_CALL_AUDIO', '').lower() in ('true', '1', 't')
+ENABLE_TELEGRAM = os.getenv('ENABLE_TELEGRAM', '').lower() in ('true', '1', 't')
 
 # Application definition
 INSTALLED_APPS = [
@@ -144,7 +157,7 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT') or BASE_DIR / 'media')
 
 # WhiteNoise production static storage (with hashed filenames & compression)
 STORAGES = {
@@ -158,27 +171,32 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Cache Configuration (durable across Gunicorn workers and restarts)
+CACHE_DIR = BASE_DIR / '.cache'
+CACHES = {
+    'default': {
+        'BACKEND': os.getenv(
+            'CACHE_BACKEND',
+            'django.core.cache.backends.locmem.LocMemCache' if DEBUG else 'django.core.cache.backends.filebased.FileBasedCache'
+        ),
+        'LOCATION': str(CACHE_DIR),
+    }
+}
+
 # CORS - Enable cross-origin requests for decoupled frontend, test portals, and public forms
-CORS_ALLOW_ALL_ORIGINS = True
 cors_origins_env = os.getenv(
     'CORS_ALLOWED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://192.168.1.54:5173,http://192.168.1.54:5174'
+    'http://localhost:5173,http://127.0.0.1:5173' if DEBUG else '',
 )
-CORS_ALLOWED_ORIGINS = [orig.strip() for orig in cors_origins_env.split(',') if orig.strip()] + ['null']
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r"^http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$",
-    r"^https:\/\/.*\.vercel\.app$",
-    r"^https:\/\/.*\.onrender\.com$",
-    r"^null$",
-]
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOWED_ORIGINS = [orig.strip() for orig in cors_origins_env.split(',') if orig.strip()]
 from corsheaders.defaults import default_headers
 CORS_ALLOW_HEADERS = list(default_headers) + [
     'bypass-tunnel-reminder',
     'ngrok-skip-browser-warning',
 ]
+CORS_ALLOW_CREDENTIALS = True
 
-csrf_trusted_env = os.getenv('CSRF_TRUSTED_ORIGINS', 'https://*.vercel.app,https://*.onrender.com')
+csrf_trusted_env = os.getenv('CSRF_TRUSTED_ORIGINS', '')
 CSRF_TRUSTED_ORIGINS = [orig.strip() for orig in csrf_trusted_env.split(',') if orig.strip()]
 
 # REST Framework
@@ -197,7 +215,9 @@ REST_FRAMEWORK = {
         'anon': '60/min',
         'user': '600/min',
         'ai': '30/min',
-        'public_contact': '30/min',
+        'public_contact': '5/min',
+        'login': '10/min',
+        'password_reset': '5/min',
     },
     'DEFAULT_FILTER_BACKENDS': (
         'django_filters.rest_framework.DjangoFilterBackend',
@@ -235,7 +255,17 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 
+# Refresh Token Cookie Hardening
+AUTH_COOKIE_REFRESH = 'refresh_token'
+AUTH_COOKIE_SECURE = not DEBUG
+AUTH_COOKIE_SAMESITE = 'Lax'
+AUTH_COOKIE_PATH = '/'
+AUTH_COOKIE_HTTPONLY = True
+
 if not DEBUG:
+    # This is safe only behind a private proxy that overwrites this header.
+    if os.getenv('TRUST_HTTPS_PROXY', '').lower() in ('true', '1', 't'):
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
@@ -258,8 +288,8 @@ SPECTACULAR_SETTINGS = {
 RESEND_API_KEY = os.getenv('RESEND_API_KEY', '').strip()
 RESEND_FROM_EMAIL = os.getenv('RESEND_FROM_EMAIL', 'CRM Lite <onboarding@resend.dev>').strip()
 
-EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'aatralcollegemagazine@gmail.com')
-raw_email_password = os.getenv('EMAIL_HOST_PASSWORD', 'lmzz efbn ytkj cfso')
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+raw_email_password = os.getenv('EMAIL_HOST_PASSWORD', '')
 EMAIL_HOST_PASSWORD = raw_email_password.replace(' ', '') if raw_email_password else ''
 
 IS_RENDER = os.getenv('RENDER', '').lower() in ('true', '1')
@@ -271,14 +301,17 @@ IS_RENDER = os.getenv('RENDER', '').lower() in ('true', '1')
 if RESEND_API_KEY or IS_RENDER:
     EMAIL_BACKEND = 'common.email_backend.ResendEmailBackend'
 else:
-    EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'common.email_backend.ResendEmailBackend')
+    EMAIL_BACKEND = os.getenv('EMAIL_BACKEND') or (
+        'django.core.mail.backends.console.EmailBackend' if DEBUG
+        else 'django.core.mail.backends.dummy.EmailBackend'
+    )
 
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', 587))
 EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 't')
 EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 't')
 EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', 15))
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', RESEND_FROM_EMAIL if (RESEND_API_KEY or IS_RENDER) else f'CRM Lite <{EMAIL_HOST_USER}>')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or (RESEND_FROM_EMAIL if RESEND_API_KEY or IS_RENDER else EMAIL_HOST_USER or 'webmaster@localhost')
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 # ==============================================================================
@@ -294,5 +327,10 @@ OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
 # ==============================================================================
 TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '')
 TELEGRAM_BOT_USERNAME = os.getenv('TELEGRAM_BOT_USERNAME', 'mycrm_sales_copilot_bot').lstrip('@')
-TELEGRAM_WEBHOOK_SECRET = os.getenv('TELEGRAM_WEBHOOK_SECRET', 'crm_lite_telegram_secret_2026')
+TELEGRAM_WEBHOOK_SECRET = os.getenv('TELEGRAM_WEBHOOK_SECRET', '').strip()
+if ENABLE_TELEGRAM and (
+    not TELEGRAM_BOT_TOKEN or not re.fullmatch(r'[A-Za-z0-9_-]{32,256}', TELEGRAM_WEBHOOK_SECRET)
+    or TELEGRAM_WEBHOOK_SECRET == 'crm_lite_telegram_secret_2026'
+):
+    raise ImproperlyConfigured('Telegram requires a bot token and a fresh 32-256 character webhook secret using letters, numbers, _ or -.')
 

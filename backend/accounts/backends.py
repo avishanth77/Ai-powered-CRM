@@ -7,8 +7,6 @@ class EmailOrUsernameBackend(ModelBackend):
     """
     Allows authentication with either email or username in Django Admin and API login forms.
     Case-insensitive matching for maximum reliability.
-    Supports both standard Django hashed passwords and direct plain text fallback
-    (upgrading plain text to secure PBKDF2 hash on first login).
     """
     def authenticate(self, request, username=None, password=None, **kwargs):
         User = get_user_model()
@@ -18,23 +16,14 @@ class EmailOrUsernameBackend(ModelBackend):
             return None
 
         username = username.strip()
-        try:
-            user = User.objects.filter(
-                Q(email__iexact=username) | Q(username__iexact=username)
-            ).first()
-        except Exception:
-            return None
+        user = User.objects.filter(
+            Q(email__iexact=username) | Q(username__iexact=username)
+        ).first()
 
-        if user and self.user_can_authenticate(user):
-            # 1. Standard Django hashed password check
-            if user.check_password(password):
-                return user
-
-            # 2. Plain text fallback (e.g. if updated directly in DB)
-            if user.password == password:
-                user.set_password(password)
-                user.save(update_fields=['password'])
-                return user
+        if user is None:
+            # Match Django's default authentication timing for an unknown user.
+            User().set_password(password)
+        elif user.check_password(password) and self.user_can_authenticate(user):
+            return user
 
         return None
-

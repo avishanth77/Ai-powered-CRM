@@ -19,6 +19,7 @@ from .models import (
     LeadAssignmentRule,
 )
 from accounts.serializers import UserSerializer
+from .permissions import can_manage_leads, can_win_lead, is_won_stage
 
 User = get_user_model()
 
@@ -798,8 +799,8 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
                 for item in internal['product_items']
                 if item.get('product_id') or item.get('id')
             ]
-        if 'stage' not in internal and 'status' in data and data['status']:
-            raw_st = str(data['status']).strip()
+        raw_st = str(internal.pop('status', '') or data.get('status') or '').strip()
+        if 'stage' not in internal and raw_st:
             target_pipeline = internal.get('pipeline')
             if not target_pipeline:
                 pids = internal.get('product_ids') or []
@@ -826,6 +827,8 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
                 internal['stage'] = found
                 if not internal.get('pipeline') and found.pipeline_id:
                     internal['pipeline'] = found.pipeline
+            else:
+                raise serializers.ValidationError({'status': 'Unknown lead stage.'})
         return internal
 
     def validate_phone(self, value):
@@ -904,6 +907,8 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
         stage_val = attrs.get('stage', getattr(self.instance, 'stage', None))
         pipeline_val = attrs.get('pipeline', getattr(self.instance, 'pipeline', None))
         lost_reason = attrs.get('lost_reason', getattr(self.instance, 'lost_reason', None))
+        if self.instance and 'stage' in attrs and stage_val is None:
+            raise serializers.ValidationError({'stage': 'An existing lead must have a stage.'})
 
         # Check explicit pipeline/stage conflict
         if 'pipeline' in attrs and 'stage' in attrs and attrs['pipeline'] and attrs['stage']:
@@ -918,6 +923,12 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
         stage_changed = bool(self.instance and 'stage' in attrs and attrs['stage'] != self.instance.stage)
         if (is_create or stage_changed) and stage_val and not stage_val.is_active:
             raise serializers.ValidationError({"stage": f"The stage '{stage_val.name}' is inactive and cannot be selected."})
+
+        request = self.context.get('request')
+        if (is_create or stage_changed) and is_won_stage(stage_val) and (
+            not request or not can_win_lead(request.user, self.instance)
+        ):
+            raise serializers.ValidationError({'stage': 'Only a manager or admin can move a qualified lead to Won.'})
 
         # Check lost reason
         is_lost = stage_val and (stage_val.slug == 'lost' or stage_val.name.lower() == 'lost')
@@ -957,15 +968,10 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
                     'missing_messages': [item['message'] for item in missing_gates],
                 })
 
-        # Role-based validation for assignment
-        request = self.context.get('request')
-        if request and request.user.is_authenticated:
-            if 'assigned_to' in attrs:
-                new_assignee = attrs['assigned_to']
-                old_assignee = getattr(self.instance, 'assigned_to', None) if self.instance else None
-                if self.instance and new_assignee != old_assignee:
-                    if request.user.role == 'EXECUTIVE' and not request.user.is_superuser:
-                        raise serializers.ValidationError({"assigned_to": "Only Managers and Admins can reassign leads."})
+        if request and not can_manage_leads(request.user) and 'assigned_to' in attrs:
+            allowed_assignees = (self.instance.assigned_to,) if self.instance else (request.user, None)
+            if attrs['assigned_to'] not in allowed_assignees:
+                raise serializers.ValidationError({'assigned_to': 'Only managers and admins can assign another user.'})
         return attrs
 
     def create(self, validated_data):
@@ -1001,13 +1007,15 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
         validated_data['pipeline'] = target_pipeline
 
         if not explicit_stage or (explicit_stage.pipeline_id and explicit_stage.pipeline_id != target_pipeline.id):
-            default_stage = (
-                LeadStage.objects.filter(pipeline=target_pipeline, is_active=True, slug='new').first()
-                or LeadStage.objects.filter(pipeline=target_pipeline, is_active=True).order_by('display_order', 'id').first()
-                or LeadStage.objects.filter(pipeline=target_pipeline).order_by('display_order', 'id').first()
-                or LeadStage.objects.filter(is_system=True, slug='new').first()
-                or LeadStage.objects.filter(is_active=True).order_by('display_order', 'id').first()
+            active_stages = LeadStage.objects.filter(pipeline=target_pipeline, is_active=True).exclude(
+                models.Q(slug='won') | models.Q(name__iexact='won')
             )
+            default_stage = (
+                active_stages.filter(slug='new').first()
+                or active_stages.order_by('display_order', 'id').first()
+            )
+            if not default_stage:
+                raise serializers.ValidationError({'stage': 'No active initial stage is available.'})
             validated_data['stage'] = default_stage
 
         if request and request.user.is_authenticated:
@@ -1338,8 +1346,23 @@ class LeadStageTaskSerializer(serializers.ModelSerializer):
             'id', 'created_at', 'updated_at', 'completed_at', 'completed_by',
             'approved_at', 'approved_by', 'is_overdue', 'is_blocked_by_dependency',
             'lead_name', 'stage_name', 'assigned_to_details', 'completed_by_details',
-            'approved_by_details', 'dependency_title'
+            'approved_by_details', 'dependency_title', 'rule', 'follow_up', 'status',
         ]
+
+    def validate(self, attrs):
+        task = self.instance
+        lead = attrs.get('lead', task.lead if task else None)
+        stage = attrs.get('stage', task.stage if task else None)
+        dependency = attrs.get('dependency', task.dependency if task else None)
+        if task and (lead != task.lead or stage != task.stage):
+            raise serializers.ValidationError('A task cannot be moved to another lead or stage.')
+        if dependency and (
+            dependency == task or dependency.lead_id != lead.pk or dependency.stage_id != stage.pk
+        ):
+            raise serializers.ValidationError({'dependency': 'Select another task on the same lead and stage.'})
+        if attrs.get('assigned_to') and not attrs['assigned_to'].is_active:
+            raise serializers.ValidationError({'assigned_to': 'Select an active user.'})
+        return attrs
 
 
 class LeadAssignmentConfigSerializer(serializers.ModelSerializer):

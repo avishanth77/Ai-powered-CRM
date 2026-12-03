@@ -3,6 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework import parsers
+from rest_framework.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from decimal import Decimal
@@ -55,6 +56,9 @@ from .permissions import (
     StageTaskRulePermission,
     CustomPropertyPermission,
     LeadAssignmentPermission,
+    can_manage_leads,
+    is_won_stage,
+    scope_leads,
 )
 from .filters import LeadFilter
 from activity.services import log_activity
@@ -448,10 +452,10 @@ class LeadStageViewSet(viewsets.ModelViewSet):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             target_stage = LeadStage.objects.filter(id=move_to_stage_id, pipeline=instance.pipeline, is_active=True).first()
-            if not target_stage or target_stage.id == instance.id:
+            if not target_stage or target_stage.id == instance.id or is_won_stage(target_stage):
                 return Response({
                     'success': False,
-                    'message': "Invalid replacement stage selected. Target stage must belong to the same pipeline, be active, and differ from deleted stage."
+                    'message': "Invalid replacement stage selected. Target stage must belong to the same pipeline, be active, and differ from the deleted stage or Won."
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             with transaction.atomic():
@@ -967,12 +971,7 @@ class LeadViewSet(viewsets.ModelViewSet):
             else:
                 qs = qs.filter(lead_products__product__code__iexact=prod_filter).distinct()
 
-        # Admin and Manager can view all leads
-        if user.role in ['ADMIN', 'MANAGER'] or user.is_superuser:
-            return qs
-
-        # Sales Executive: only assigned leads or leads they personally created
-        return qs.filter(Q(assigned_to=user) | Q(created_by=user))
+        return scope_leads(qs, user)
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -1141,21 +1140,6 @@ class LeadViewSet(viewsets.ModelViewSet):
         )
         instance.delete()
 
-    @action(
-        detail=False,
-        methods=['post'],
-        permission_classes=[permissions.AllowAny],
-        authentication_classes=[],
-        url_path='public-contact'
-    )
-    def public_contact(self, request):
-        """
-        Public endpoint for website contact forms to submit new leads via POST.
-        Can be accessed at POST /api/leads/public-contact/ as well as POST /api/leads/web-to-lead/.
-        """
-        from .views_public import PublicContactLeadView
-        return PublicContactLeadView.as_view()(request._request if hasattr(request, '_request') else request)
-
     @action(detail=True, methods=['post'])
     def convert(self, request, pk=None):
         """
@@ -1194,6 +1178,15 @@ class LeadViewSet(viewsets.ModelViewSet):
             or LeadStage.objects.filter(slug='won').first()
             or LeadStage.objects.filter(name__iexact='won').first()
         )
+
+        if not won_stage or not won_stage.is_active:
+            return Response({'success': False, 'message': 'The Won stage is unavailable.'}, status=400)
+        allowed, _, message = check_stage_progression(lead, won_stage, actor=user)
+        from .serializers import _check_stage_gate
+        missing_gates = _check_stage_gate(lead, won_stage)
+        if not allowed or missing_gates:
+            message = message if not allowed else ' '.join(gate['message'] for gate in missing_gates)
+            return Response({'success': False, 'message': message}, status=400)
 
         # Atomic conversion
         with transaction.atomic():
@@ -1633,13 +1626,15 @@ class LeadViewSet(viewsets.ModelViewSet):
         default_priority = request.data.get('default_priority')
         default_source = request.data.get('default_source')
 
-        rows = list(reader)
         max_rows = 1000
-        if len(rows) > max_rows:
-            return Response({
-                'success': False,
-                'message': f'Too many rows. Maximum {max_rows} leads per import.'
-            }, status=status.HTTP_400_BAD_REQUEST)
+        rows = []
+        for row in reader:
+            if len(rows) >= max_rows:
+                return Response({
+                    'success': False,
+                    'message': f'Too many rows. Maximum {max_rows} leads per import.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            rows.append(row)
 
         imported = 0
         skipped = 0
@@ -1968,6 +1963,8 @@ class LeadViewSet(viewsets.ModelViewSet):
         lead = self.get_object()
 
         if request.method == 'POST':
+            if not can_manage_leads(request.user):
+                raise PermissionDenied('Only managers and admins can create stage tasks.')
             data = request.data.copy()
             data['lead'] = lead.id
             if not data.get('stage'):
@@ -1995,12 +1992,7 @@ class LeadViewSet(viewsets.ModelViewSet):
             except (LeadStage.DoesNotExist, ValueError):
                 target_stage = lead.stage
 
-        if target_stage:
-            rules_count = StageTaskRule.objects.filter(stage=target_stage, is_active=True).count()
-            existing_count = lead.stage_tasks.filter(stage=target_stage).count()
-            if rules_count > 0 and existing_count == 0:
-                from leads.services.progression import instantiate_stage_tasks
-                instantiate_stage_tasks(lead, target_stage, actor=request.user)
+        # Removed write-on-read: task instantiation moved to lead creation/progression write paths and explicit action
 
         qs = lead.stage_tasks.select_related('stage', 'assigned_to', 'completed_by', 'dependency').all()
         if stage_id:
@@ -2095,9 +2087,14 @@ class LeadViewSet(viewsets.ModelViewSet):
         qs = qs.filter(pipeline=target_pipeline)
         stages = LeadStage.objects.filter(pipeline=target_pipeline, is_active=True).order_by('display_order', 'id')
 
+        stage_limit = int(request.query_params.get('stage_limit', 100))
+        stage_limit = max(1, min(stage_limit, 250))
+
         pipeline_data = {}
         for stage in stages:
-            leads_in_stage = qs.filter(stage=stage)
+            leads_in_stage_qs = qs.filter(stage=stage)
+            count = leads_in_stage_qs.count()
+            leads_in_stage = leads_in_stage_qs[:stage_limit]
             pipeline_data[stage.slug] = {
                 'id': stage.id,
                 'stage': stage.slug,
@@ -2106,7 +2103,9 @@ class LeadViewSet(viewsets.ModelViewSet):
                 'display_order': stage.display_order,
                 'win_probability': getattr(stage, 'win_probability', 10),
                 'win_probability_reason': getattr(stage, 'win_probability_reason', ''),
-                'count': leads_in_stage.count(),
+                'count': count,
+                'total_count': count,
+                'has_more': count > stage_limit,
                 'leads': LeadListSerializer(leads_in_stage, many=True).data
             }
 
@@ -2133,6 +2132,11 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
     ).all()
     serializer_class = LeadStageTaskSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def check_permissions(self, request):
+        super().check_permissions(request)
+        if self.action in ('create', 'update', 'partial_update', 'destroy') and not can_manage_leads(request.user):
+            raise PermissionDenied('Only managers and admins can manage stage tasks.')
 
     def get_queryset(self):
         user = self.request.user
@@ -2222,7 +2226,7 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
         lead_id = instance.lead_id
         title = instance.title
         stage_name = instance.stage.name
-        if instance.follow_up:
+        if instance.rule_id and instance.follow_up and instance.follow_up.lead_id == lead_id:
             instance.follow_up.delete()
         instance.delete()
         log_activity(
@@ -2242,6 +2246,8 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
             reopen_stage_task(task, actor=request.user)
             action_label = 'reopened'
         else:
+            if task.is_blocked_by_dependency:
+                return Response({'success': False, 'message': 'Complete the dependency first.'}, status=status.HTTP_400_BAD_REQUEST)
             complete_stage_task(task, actor=request.user, outcome_notes=outcome_notes)
             action_label = 'completed'
 
@@ -2272,7 +2278,7 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
         task.assigned_to = new_user
         task.save(update_fields=['assigned_to', 'updated_at'])
 
-        if task.follow_up:
+        if task.follow_up and task.follow_up.lead_id == task.lead_id:
             task.follow_up.assigned_to = new_user
             task.follow_up.save(update_fields=['assigned_to', 'updated_at'])
 

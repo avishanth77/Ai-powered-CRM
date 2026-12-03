@@ -1,6 +1,6 @@
 from unittest.mock import patch, MagicMock
 from datetime import timedelta
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -14,10 +14,11 @@ from .services.telegram_dispatcher import TelegramNotificationDispatcher
 from notifications.models import Notification
 
 
+@override_settings(ENABLE_TELEGRAM=True, TELEGRAM_WEBHOOK_SECRET='test-webhook-secret-for-local-tests')
 class TelegramBotIntegrationTestCase(TestCase):
     """
     Automated test suite verifying the Telegram Bot integration:
-    - 6-digit PIN generation and verification
+    - one-time code generation and verification
     - Slash command handling (/start, /connect, /help, /pipeline, /leads, /today)
     - Action confirmation & callback queries
     - Push notifications dispatching
@@ -73,7 +74,7 @@ class TelegramBotIntegrationTestCase(TestCase):
     # --------------------------------------------------------------------------
 
     def test_pin_generation_and_verification(self):
-        """Profile generates 6-digit PIN and verifies successfully."""
+        """Profile generates one-time code and verifies successfully."""
         new_user = User.objects.create_user(
             email='pin_test@crm.com',
             password='Password@123',
@@ -82,8 +83,8 @@ class TelegramBotIntegrationTestCase(TestCase):
         profile = TelegramProfile.objects.create(user=new_user)
 
         code = profile.generate_verification_code(expiry_minutes=15)
-        self.assertEqual(len(code), 6)
-        self.assertTrue(code.isdigit())
+        self.assertEqual(len(code), 32)
+        self.assertRegex(code, r'^[A-Za-z0-9_-]{32}$')
         self.assertFalse(profile.is_verified)
 
         # Verify with wrong code fails
@@ -111,9 +112,9 @@ class TelegramBotIntegrationTestCase(TestCase):
         update = {
             'update_id': 101,
             'message': {
-                'chat': {'id': 999999999},
+                'chat': {'id': 999999999, 'type': 'private'},
                 'text': 'Hello CRM',
-                'from': {'username': 'stranger'}
+                'from': {'id': 999999999, 'username': 'stranger'}
             }
         }
         handler.handle_update(update)
@@ -130,9 +131,9 @@ class TelegramBotIntegrationTestCase(TestCase):
         update = {
             'update_id': 102,
             'message': {
-                'chat': {'id': self.profile.chat_id},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
                 'text': '/help',
-                'from': {'username': self.profile.telegram_username}
+                'from': {'id': self.profile.chat_id, 'username': self.profile.telegram_username}
             }
         }
         handler.handle_update(update)
@@ -149,9 +150,9 @@ class TelegramBotIntegrationTestCase(TestCase):
         update = {
             'update_id': 103,
             'message': {
-                'chat': {'id': self.profile.chat_id},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
                 'text': '/pipeline',
-                'from': {'username': self.profile.telegram_username}
+                'from': {'id': self.profile.chat_id, 'username': self.profile.telegram_username}
             }
         }
         handler.handle_update(update)
@@ -167,9 +168,9 @@ class TelegramBotIntegrationTestCase(TestCase):
         update = {
             'update_id': 104,
             'message': {
-                'chat': {'id': self.profile.chat_id},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
                 'text': '/leads',
-                'from': {'username': self.profile.telegram_username}
+                'from': {'id': self.profile.chat_id, 'username': self.profile.telegram_username}
             }
         }
         handler.handle_update(update)
@@ -205,10 +206,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         cb_update = {
             'update_id': 105,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cb_123',
                 'data': f"act_confirm_{session.id}",
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 456
                 }
             }
@@ -240,10 +242,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         cb_update = {
             'update_id': 108,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cq_stage_blocked',
                 'data': f"setstage_{self.lead.id}_{self.stage_qual.id}",
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 789
                 }
             }
@@ -260,10 +263,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         complete_update = {
             'update_id': 109,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cq_task_done',
                 'data': f"stagetask_done_{task.id}_{self.lead.id}_{self.stage_qual.id}",
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 789
                 }
             }
@@ -276,10 +280,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         retry_update = {
             'update_id': 110,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cq_stage_allowed',
                 'data': f"setstage_{self.lead.id}_{self.stage_qual.id}",
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 789
                 }
             }
@@ -307,7 +312,7 @@ class TelegramBotIntegrationTestCase(TestCase):
         res = self.client.post('/api/telegram/generate-link-code/')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertTrue(res.data['success'])
-        self.assertEqual(len(res.data['data']['code']), 6)
+        self.assertEqual(len(res.data['data']['code']), 32)
         self.assertIn('t.me', res.data['data']['deep_link'])
 
     def test_api_preferences_endpoint(self):
@@ -373,8 +378,8 @@ class TelegramBotIntegrationTestCase(TestCase):
         update = {
             'update_id': 111,
             'message': {
-                'chat': {'id': self.profile.chat_id},
-                'from': {'username': 'alex_rivera_crm'},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
+                'from': {'id': self.profile.chat_id, 'username': 'alex_rivera_crm'},
                 'text': '/tasks'
             }
         }
@@ -419,8 +424,8 @@ class TelegramBotIntegrationTestCase(TestCase):
         filter_update = {
             'update_id': 112,
             'message': {
-                'chat': {'id': self.profile.chat_id},
-                'from': {'username': 'alex_rivera_crm'},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
+                'from': {'id': self.profile.chat_id, 'username': 'alex_rivera_crm'},
                 'text': '/tasks sarah'
             }
         }
@@ -434,10 +439,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         cb_update = {
             'update_id': 113,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cq_staff_breakdown',
                 'data': 'tasks_staff_breakdown',
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 888
                 }
             }
@@ -463,8 +469,8 @@ class TelegramBotIntegrationTestCase(TestCase):
         msg_update = {
             'update_id': 114,
             'message': {
-                'chat': {'id': self.profile.chat_id},
-                'from': {'username': 'alex_rivera_crm'},
+                'chat': {'id': self.profile.chat_id, 'type': 'private'},
+                'from': {'id': self.profile.chat_id, 'username': 'alex_rivera_crm'},
                 'text': 'Create lead Rahul Sharma, phone 9876543210, company TechNova'
             }
         }
@@ -485,10 +491,11 @@ class TelegramBotIntegrationTestCase(TestCase):
         cb_update = {
             'update_id': 115,
             'callback_query': {
+                'from': {'id': self.profile.chat_id},
                 'id': 'cq_confirm_create',
                 'data': f"act_confirm_{session.id}",
                 'message': {
-                    'chat': {'id': self.profile.chat_id},
+                    'chat': {'id': self.profile.chat_id, 'type': 'private'},
                     'message_id': 999
                 }
             }
@@ -510,46 +517,60 @@ class TelegramBotIntegrationTestCase(TestCase):
         mock_edit_text.assert_called_once()
         self.assertIn('Rahul Sharma', mock_edit_text.call_args[0][2])
 
-    def test_simulation_endpoint_connect_and_query(self):
-        """Tests POST /api/telegram/simulate/ for end-to-end mobile UI simulation."""
-        # Setup pending profile with PIN 555666
-        profile, _ = TelegramProfile.objects.get_or_create(user=self.user)
-        profile.verification_code = '555666'
-        profile.code_expires_at = timezone.now() + timedelta(minutes=15)
-        profile.is_verified = False
-        profile.save()
+    def test_simulator_route_is_unavailable(self):
+        self.assertEqual(self.client.get('/api/telegram/simulate/').status_code, 404)
 
-        sim_chat_id = 999888777
+    @patch('telegram_bot.views.TelegramUpdateHandler')
+    def test_webhook_requires_the_configured_secret(self, handler):
+        path = '/api/telegram/webhook/'
+        self.assertEqual(self.client.post(path, {}, format='json').status_code, 403)
+        handler.assert_not_called()
+        response = self.client.post(
+            path, {}, format='json',
+            headers={'X-Telegram-Bot-Api-Secret-Token': 'test-webhook-secret-for-local-tests'},
+        )
+        self.assertEqual(response.status_code, 200)
+        handler.return_value.handle_update.assert_called_once_with({})
 
-        # 1. Simulate user sending /connect 555666
-        res = self.client.post('/api/telegram/simulate/', {
-            'chat_id': sim_chat_id,
-            'text': '/connect 555666',
-            'username': 'sim_tester'
-        }, format='json')
+    @override_settings(ENABLE_TELEGRAM=False)
+    def test_webhook_disabled_even_with_configured_secret(self):
+        response = self.client.post(
+            '/api/telegram/webhook/', {}, format='json',
+            headers={'X-Telegram-Bot-Api-Secret-Token': 'test-webhook-secret-for-local-tests'},
+        )
+        self.assertEqual(response.status_code, 404)
 
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-        self.assertTrue(res.data['is_verified'])
-        self.assertEqual(res.data['crm_user']['email'], self.user.email)
-        self.assertTrue(len(res.data['events']) > 0)
-        self.assertIn('Successfully Linked', res.data['events'][0]['text'])
+    def test_callbacks_require_the_linked_private_sender_and_record_scope(self):
+        other = User.objects.create_user(email='other-owner@example.com')
+        restricted = Lead.objects.create(
+            name='Other rep lead', stage=self.stage_new, assigned_to=other, created_by=other,
+        )
+        client = MagicMock()
+        handler = TelegramUpdateHandler(client=client)
+        callback = {
+            'id': 'local-test',
+            'data': f'lead_detail_{self.lead.pk}',
+            'from': {'id': self.profile.chat_id},
+            'message': {'chat': {'id': self.profile.chat_id, 'type': 'private'}},
+        }
+        handler.handle_update({'callback_query': callback})
+        client.send_inline_keyboard.assert_called_once()
 
-        # 2. Simulate user sending /pipeline command
-        res_pipeline = self.client.post('/api/telegram/simulate/', {
-            'chat_id': sim_chat_id,
-            'text': '/pipeline',
-        }, format='json')
-        self.assertEqual(res_pipeline.status_code, status.HTTP_200_OK)
-        self.assertTrue(len(res_pipeline.data['events']) > 0)
-        self.assertIn('Pipeline Snapshot', res_pipeline.data['events'][0]['text'])
-        self.assertIn('inline_keyboard', res_pipeline.data['events'][0]['reply_markup'])
+        client.reset_mock()
+        callback['from'] = {'id': 123}
+        handler.handle_update({'callback_query': callback})
+        client.send_inline_keyboard.assert_not_called()
 
-        # 3. Simulate tapping inline callback button 'cmd_tasks'
-        res_cb = self.client.post('/api/telegram/simulate/', {
-            'chat_id': sim_chat_id,
-            'callback_data': 'cmd_tasks',
-            'message_id': 2005
-        }, format='json')
-        self.assertEqual(res_cb.status_code, status.HTTP_200_OK)
-        self.assertTrue(len(res_cb.data['events']) > 0)
-        self.assertIn('Stage Tasks', res_cb.data['events'][0]['text'])
+        callback['from'] = {'id': self.profile.chat_id}
+        callback['data'] = f'lead_detail_{restricted.pk}'
+        handler.handle_update({'callback_query': callback})
+        client.send_inline_keyboard.assert_not_called()
+
+        callback['data'] = f'setstage_{restricted.pk}_{self.stage_qual.pk}'
+        handler.handle_update({'callback_query': callback})
+        restricted.refresh_from_db()
+        self.assertEqual(restricted.stage, self.stage_new)
+
+        callback['data'] = f'lead_detail_{self.lead.pk}'
+        handler.handle_update({'callback_query': callback})
+        client.send_inline_keyboard.assert_called_once()

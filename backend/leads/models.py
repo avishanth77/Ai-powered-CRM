@@ -543,7 +543,14 @@ class Lead(models.Model):
             if len(parts) > 1:
                 self.last_name = parts[1]
 
+        is_new = not self.pk
         super().save(*args, **kwargs)
+        if is_new and self.stage:
+            try:
+                from leads.services.progression import instantiate_stage_tasks
+                instantiate_stage_tasks(self, self.stage, actor=getattr(self, 'created_by', None))
+            except Exception:
+                pass
 
     def __str__(self):
         return f"{self.name} ({self.company_name or 'No Company'}) - {self.status}"
@@ -1219,3 +1226,15 @@ class LeadAssignmentRule(models.Model):
         return f"Rule #{self.order}: {self.name} ({self.strategy})"
 
 
+
+
+class WebsiteInquiry(models.Model):
+    """Unverified repeat contact, stored independently of the existing lead."""
+
+    name = models.TextField(blank=True)
+    email = models.TextField(blank=True)
+    phone = models.TextField(blank=True)
+    company_name = models.TextField(blank=True)
+    subject = models.TextField(blank=True)
+    message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

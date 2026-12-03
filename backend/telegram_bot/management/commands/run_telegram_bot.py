@@ -1,6 +1,6 @@
 import time
 import logging
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from telegram_bot.services.telegram_client import TelegramClient
 from telegram_bot.services.telegram_handler import TelegramUpdateHandler
@@ -19,6 +19,8 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if not settings.ENABLE_TELEGRAM:
+            raise CommandError('Telegram is disabled.')
         client = TelegramClient()
 
         if not client.is_configured:

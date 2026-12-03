@@ -1,7 +1,9 @@
 import logging
 import re
 from decimal import Decimal
+from django.conf import settings
 from django.db import transaction, models
+from django.http import Http404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import permissions, status
@@ -15,7 +17,7 @@ from activity.models import ActivityLog
 from activity.services import log_activity
 from notifications.models import Notification
 from notifications.services.notification_service import NotificationService
-from .models import Lead, LeadNote, LeadSource, LeadStage
+from .models import Lead, LeadNote, LeadSource, LeadStage, Pipeline, WebsiteInquiry
 from .services import execute_stage_task_automations
 
 logger = logging.getLogger(__name__)
@@ -36,8 +38,7 @@ class PublicContactLeadView(APIView):
     - Rate limited via PublicContactThrottle to prevent spam & resource exhaustion
     - CSRF-exempt to accept cross-origin and standard HTML <form> POST requests
     - Honeypot anti-spam protection (detects hidden bot fields)
-    - Deduplication: If a lead with matching email/phone already exists in an active stage,
-      it appends a new LeadNote and alerts the assigned sales rep rather than failing.
+    - Repeat submissions are stored as unverified inquiries without changing CRM records.
     - Automatic assignment: Uses round-robin / least-loaded active Sales Executive.
     - Automatic Stage Tasks: Instantiates checkpoint tasks for the initial stage (New).
     - Activity Logging & In-App Notifications dispatched immediately.
@@ -47,19 +48,17 @@ class PublicContactLeadView(APIView):
     throttle_classes = [PublicContactThrottle]
     parser_classes = [JSONParser, FormParser, MultiPartParser]
 
-    def finalize_response(self, request, response, *args, **kwargs):
-        response = super().finalize_response(request, response, *args, **kwargs)
-        response['Access-Control-Allow-Origin'] = '*'
-        response['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
-        response['Access-Control-Allow-Headers'] = '*'
-        return response
+    def initial(self, request, *args, **kwargs):
+        if not settings.ENABLE_PUBLIC_LEAD_INTAKE:
+            raise Http404
+        super().initial(request, *args, **kwargs)
 
-    def options(self, request, *args, **kwargs):
-        response = Response(status=status.HTTP_200_OK)
-        response['Access-Control-Allow-Origin'] = '*'
-        response['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
-        response['Access-Control-Allow-Headers'] = '*'
-        return response
+    @staticmethod
+    def accepted():
+        return Response({
+            'success': True,
+            'message': 'Thank you! We received your inquiry and will follow up with you shortly.',
+        }, status=status.HTTP_202_ACCEPTED)
 
     def post(self, request, *args, **kwargs):
         data = request.data or {}
@@ -70,11 +69,7 @@ class PublicContactLeadView(APIView):
         for hp_field in honeypot_fields:
             if data.get(hp_field):
                 logger.info(f"[Web-to-Lead] Bot honeypot triggered on field '{hp_field}'. Silently ignoring.")
-                return Response({
-                    'success': True,
-                    'message': 'Thank you! Your message has been received.',
-                    'is_new': False
-                }, status=status.HTTP_200_OK)
+                return self.accepted()
 
         # 2. Extract incoming contact form parameters flexibly
         name = (data.get('name') or data.get('full_name') or data.get('contact_name') or '').strip()
@@ -118,34 +113,7 @@ class PublicContactLeadView(APIView):
                 'message': 'Please provide a valid email address.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # 4. Resolve Stage (Target: Default Pipeline "New" or lowest order active stage)
-        from .models import Pipeline
-        default_pipeline = Pipeline.get_default()
-        initial_stage = (
-            LeadStage.objects.filter(pipeline=default_pipeline, slug='new', is_active=True).first()
-            or LeadStage.objects.filter(pipeline=default_pipeline, name__iexact='new', is_active=True).first()
-            or LeadStage.objects.filter(pipeline=default_pipeline, is_active=True).order_by('display_order', 'id').first()
-        )
-        if not initial_stage:
-            initial_stage, _ = LeadStage.objects.get_or_create(
-                pipeline=default_pipeline,
-                slug='new',
-                defaults={'name': 'New', 'display_order': 1, 'is_active': True}
-            )
-
-        # 5. Resolve Lead Source ("Website" or custom specified source)
-        lead_source = (
-            LeadSource.objects.filter(name__iexact=custom_source, is_active=True).first()
-            or LeadSource.objects.filter(name__iexact='Website', is_active=True).first()
-        )
-        if not lead_source:
-            lead_source, _ = LeadSource.objects.get_or_create(
-                name='Website',
-                defaults={'is_active': True}
-            )
-
         # 6. Check for duplicate re-contact from active lead
-        # If an active lead already exists with the same phone or email, record as note and notify rep
         existing_lead = None
         if phone:
             phone_digits = re.sub(r'\D', '', phone)
@@ -166,64 +134,38 @@ class PublicContactLeadView(APIView):
             )
 
         if existing_lead:
-            # Re-contact scenario: update company name if missing, append note, and alert team
-            with transaction.atomic():
-                if company_name and not existing_lead.company_name:
-                    existing_lead.company_name = company_name
-                    existing_lead.save(update_fields=['company_name', 'updated_at'])
+            WebsiteInquiry.objects.create(
+                name=name, email=email, phone=phone, company_name=company_name,
+                subject=subject, message=message,
+            )
+            return self.accepted()
 
-                note_body = "Website Re-Contact Form Submission:\n"
-                if subject:
-                    note_body += f"Subject: {subject}\n"
-                if message:
-                    note_body += f"Message: {message}\n"
-                if not message and not subject:
-                    note_body += "User submitted contact form again without message details."
+        # 4. Resolve Stage (Target: Default Pipeline "New" or lowest order active stage)
+        default_pipeline = Pipeline.get_default()
+        initial_stage = (
+            LeadStage.objects.filter(pipeline=default_pipeline, slug='new', is_active=True).first()
+            or LeadStage.objects.filter(pipeline=default_pipeline, name__iexact='new', is_active=True).first()
+            or LeadStage.objects.filter(pipeline=default_pipeline, is_active=True).exclude(
+                models.Q(slug='won') | models.Q(name__iexact='won')
+            ).order_by('display_order', 'id').first()
+        )
+        if not initial_stage:
+            initial_stage, _ = LeadStage.objects.get_or_create(
+                pipeline=default_pipeline,
+                slug='new',
+                defaults={'name': 'New', 'display_order': 1, 'is_active': True}
+            )
 
-                LeadNote.objects.create(
-                    lead=existing_lead,
-                    user=None,
-                    note_type=LeadNote.NoteType.GENERAL,
-                    note_text=note_body
-                )
-
-                log_activity(
-                    entity_type=ActivityLog.EntityType.LEAD,
-                    entity_id=existing_lead.id,
-                    action=ActivityLog.ActionType.NOTE_ADDED,
-                    new_value={'note': note_body[:100], 'source': 'Website Web-to-Lead'},
-                    performed_by=None,
-                    notes=f"Received repeat website inquiry from {existing_lead.name}"
-                )
-
-                if existing_lead.assigned_to:
-                    NotificationService.create_notification(
-                        recipient=existing_lead.assigned_to,
-                        notification_type=Notification.NotificationType.LEAD_UPDATED,
-                        title="Website Lead Re-contacted",
-                        message=f"{existing_lead.name} submitted another inquiry from the website contact form.",
-                        entity_type='lead',
-                        entity_id=existing_lead.id,
-                        action_url=f"/leads/{existing_lead.id}",
-                        priority=Notification.Priority.HIGH,
-                        allow_self=True
-                    )
-
-            return Response({
-                'success': True,
-                'message': 'Thank you! We received your inquiry and will follow up with you shortly.',
-                'lead_id': existing_lead.id,
-                'is_new': False,
-                'lead': {
-                    'id': existing_lead.id,
-                    'name': existing_lead.name,
-                    'company_name': existing_lead.company_name,
-                    'email': existing_lead.email,
-                    'phone': existing_lead.phone,
-                    'stage': existing_lead.stage.name if existing_lead.stage else None,
-                    'assigned_to': existing_lead.assigned_to.get_full_name() if existing_lead.assigned_to else None,
-                }
-            }, status=status.HTTP_200_OK)
+        # 5. Resolve Lead Source ("Website" or custom specified source)
+        lead_source = (
+            LeadSource.objects.filter(name__iexact=custom_source, is_active=True).first()
+            or LeadSource.objects.filter(name__iexact='Website', is_active=True).first()
+        )
+        if not lead_source:
+            lead_source, _ = LeadSource.objects.get_or_create(
+                name='Website',
+                defaults={'is_active': True}
+            )
 
         # Database requires phone not-null: use provided phone or fallback
         final_phone = phone if phone else "Not provided"
@@ -236,6 +178,7 @@ class PublicContactLeadView(APIView):
                 email=email if email else None,
                 company_name=company_name if company_name else None,
                 source=lead_source,
+                pipeline=default_pipeline,
                 stage=initial_stage,
                 priority=Lead.Priority.MEDIUM,
                 expected_value=expected_value,
@@ -353,20 +296,4 @@ class PublicContactLeadView(APIView):
                     allow_self=True
                 )
 
-        return Response({
-            'success': True,
-            'message': 'Thank you! Your inquiry has been submitted successfully.',
-            'lead_id': lead.id,
-            'is_new': True,
-            'lead': {
-                'id': lead.id,
-                'name': lead.name,
-                'company_name': lead.company_name,
-                'email': lead.email,
-                'phone': lead.phone,
-                'stage': lead.stage.name if lead.stage else None,
-                'assigned_to': lead.assigned_to.get_full_name() if lead.assigned_to else None,
-                'created_at': lead.created_at.isoformat(),
-            }
-        }, status=status.HTTP_201_CREATED)
-
+        return self.accepted()

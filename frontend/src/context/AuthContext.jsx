@@ -34,9 +34,9 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     const res = await authApi.login(email, password);
     if (res.success && res.data) {
-      const { access, refresh, user: userData } = res.data;
+      const { access, user: userData } = res.data;
       localStorage.setItem('crm_access_token', access);
-      localStorage.setItem('crm_refresh_token', refresh);
+      localStorage.removeItem('crm_refresh_token');
       localStorage.setItem('crm_user', JSON.stringify(userData));
       setUser(userData);
       return userData;

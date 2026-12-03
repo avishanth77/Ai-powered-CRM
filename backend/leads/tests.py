@@ -455,10 +455,29 @@ class LeadAndPermissionTests(TestCase):
         response = self.client.get('/api/reports/export/?format=csv')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response['Content-Type'], 'text/csv')
-        content = response.content.decode('utf-8')
+        content = b''.join(response.streaming_content).decode('utf-8') if getattr(response, 'streaming', False) else response.content.decode('utf-8')
         self.assertIn('Lead ID', content)
         self.assertIn('Exec 1 Lead', content)
         self.assertIn('Exec 2 Lead', content)
+
+    def test_csv_report_export_neutralizes_formula_injection(self):
+        Lead.objects.create(
+            name='=cmd|\' /C calc\'!A0',
+            company_name='+SUM(1+1)',
+            phone='-1234567890',
+            email='@victim@example.com',
+            stage=self.stage_new,
+            assigned_to=self.admin,
+            created_by=self.admin
+        )
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get('/api/reports/export/?format=csv')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        content = b''.join(response.streaming_content).decode('utf-8') if getattr(response, 'streaming', False) else response.content.decode('utf-8')
+        self.assertIn("'=cmd", content)
+        self.assertIn("'+SUM(1+1)", content)
+        self.assertIn("'-1234567890", content)
+        self.assertIn("'@victim@example.com", content)
 
     def test_report_preview(self):
         self.client.force_authenticate(user=self.admin)

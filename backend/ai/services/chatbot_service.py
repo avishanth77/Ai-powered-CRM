@@ -6,6 +6,7 @@ import logging
 import re
 from decimal import Decimal
 from typing import Dict, Any, Optional, List
+from django.conf import settings
 from django.utils import timezone
 from django.db.models import Q
 from django.utils.dateparse import parse_datetime, parse_date
@@ -13,6 +14,7 @@ from .crm_tools import CRMTools
 from .ai_provider import get_ai_provider, AIProviderException
 from accounts.models import User
 from leads.models import Lead, LeadStage
+from leads.permissions import can_manage_leads, can_win_lead, is_won_stage, scope_leads
 from leads.services import execute_stage_task_automations
 from followups.models import FollowUp
 from activity.services import log_activity
@@ -33,6 +35,7 @@ class ChatbotService:
         and constructs a confirmation payload instead of executing immediately.
         """
         prompt_lower = prompt.lower().strip()
+        leads_pool = scope_leads(Lead.objects.all(), user)
 
         # Check for stage change intent (e.g., "move ABC Technologies to Negotiation")
         move_match = re.search(r'(?:move|change|set|update)\s+(?:lead\s+)?([a-zA-Z0-9\s]+?)\s+(?:to|stage to)\s+([a-zA-Z0-9\s]+)', prompt_lower)
@@ -43,9 +46,8 @@ class ChatbotService:
             # Find matching lead
             matched_lead = None
             if lead_query.isdigit():
-                matched_lead = Lead.objects.filter(pk=int(lead_query)).first()
+                matched_lead = leads_pool.filter(pk=int(lead_query)).first()
             if not matched_lead:
-                leads_pool = Lead.objects.all() if CRMTools._is_privileged(user) else CRMTools.get_scoped_leads_qs(user)
                 for ld in leads_pool:
                     if ld.name.lower() in lead_query or lead_query in ld.name.lower():
                         matched_lead = ld
@@ -74,15 +76,14 @@ class ChatbotService:
             r'(?:reassign|assign|transfer)\s+(?:lead\s+)?(?:#\s*)?([a-zA-Z0-9\s]+?)\s+(?:to)\s+([a-zA-Z0-9@\.\s_-]+)',
             prompt_lower
         )
-        if reassign_match:
+        if reassign_match and can_manage_leads(user):
             lead_query = reassign_match.group(1).strip()
             target_query = reassign_match.group(2).strip()
 
             matched_lead = None
             if lead_query.isdigit():
-                matched_lead = Lead.objects.filter(pk=int(lead_query)).first()
+                matched_lead = leads_pool.filter(pk=int(lead_query)).first()
             if not matched_lead:
-                leads_pool = Lead.objects.all() if CRMTools._is_privileged(user) else CRMTools.get_scoped_leads_qs(user)
                 for ld in leads_pool:
                     if ld.name.lower() in lead_query or lead_query in ld.name.lower():
                         matched_lead = ld
@@ -310,6 +311,9 @@ class ChatbotService:
         # Step 2: Build authorized live CRM data context
         crm_context = ChatbotService._build_live_crm_context(user, prompt_clean)
 
+        if not settings.ENABLE_AI:
+            return ChatbotService._generate_direct_crm_response(user, prompt_clean, crm_context)
+
         # Step 3: Query real AI provider
         try:
             provider = get_ai_provider()
@@ -434,8 +438,13 @@ class ChatbotService:
         """
         Executes a user-confirmed write action safely through Django permissions and business rules.
         """
+        if not user.is_authenticated or not user.is_active:
+            raise PermissionError("An active account is required.")
+        leads = scope_leads(Lead.objects.all(), user)
         action_type = action_payload.get("action_type")
         params = action_payload.get("parameters", {}) or {}
+        if not isinstance(params, dict):
+            raise ValueError("Action parameters must be an object.")
         act_type_norm = str(action_type or '').strip().upper().replace(' ', '_').replace('-', '_')
 
         # -------------------------------------------------------------
@@ -449,26 +458,21 @@ class ChatbotService:
             lead = None
             if lead_id:
                 try:
-                    lead = Lead.objects.filter(pk=int(lead_id)).first()
+                    lead = leads.filter(pk=int(lead_id)).first()
                 except (ValueError, TypeError):
                     pass
 
-            if not lead and params.get("lead_name"):
-                lead = Lead.objects.filter(name__icontains=str(params["lead_name"]).strip()).first()
+            if not lead and not lead_id and params.get("lead_name"):
+                lead = leads.filter(name__icontains=str(params["lead_name"]).strip()).first()
 
-            if not lead:
+            if not lead and not lead_id:
                 desc = action_payload.get("description", "")
                 id_match = re.search(r'\b(?:ID:\s*|#)(\d+)\b', desc, re.IGNORECASE)
                 if id_match:
-                    lead = Lead.objects.filter(pk=int(id_match.group(1))).first()
+                    lead = leads.filter(pk=int(id_match.group(1))).first()
 
             if not lead:
-                raise ValueError("Target lead was not found.")
-
-            # Permission check: Executive can only modify assigned leads
-            if user.role not in ['ADMIN', 'MANAGER'] and not user.is_superuser:
-                if lead.assigned_to != user and lead.created_by != user:
-                    raise PermissionError("You do not have permission to modify this lead.")
+                raise PermissionError("Target lead is unavailable.")
 
             stage = None
             if stage_id:
@@ -485,8 +489,12 @@ class ChatbotService:
                 if not stage and lead.pipeline_id:
                     stage = LeadStage.objects.filter(name__iexact=str(stage_name).strip()).first() or LeadStage.objects.filter(name__icontains=str(stage_name).strip()).first()
 
-            if not stage:
-                raise ValueError("Target lead stage was not found.")
+            if not stage or not stage.is_active:
+                raise ValueError("Target lead stage is unavailable.")
+            if stage == lead.stage:
+                return {"success": True, "message": "Lead is already in this stage.", "lead_id": lead.id}
+            if is_won_stage(stage) and not can_win_lead(user, lead):
+                raise PermissionError("Only a manager or admin can move a qualified lead to Won.")
 
             # Enforce Stage Progression & Mandatory Stage Tasks
             from leads.services import check_stage_progression
@@ -508,6 +516,9 @@ class ChatbotService:
             old_stage_name = lead.stage.name if lead.stage else getattr(lead, 'status', 'New')
             lead.stage = stage
             lead.save(update_fields=['stage', 'updated_at'])
+            if is_won_stage(stage):
+                from leads.views import ensure_customer_for_won_lead
+                ensure_customer_for_won_lead(lead, user)
 
             # Trigger automated customizable task assignments on stage move
             execute_stage_task_automations(
@@ -540,7 +551,7 @@ class ChatbotService:
         # -------------------------------------------------------------
         if act_type_norm in ["REASSIGN_LEAD", "ASSIGN_LEAD", "REASSIGN", "ASSIGN", "TRANSFER_LEAD"]:
             # Permission check: In CRM Lite RBAC, only Managers and Admins can assign or reassign leads
-            if user.role == 'EXECUTIVE' and not user.is_superuser:
+            if not can_manage_leads(user):
                 raise PermissionError("Only Managers and Admins have permission to assign or reassign leads.")
 
             lead_id = params.get("lead_id")
@@ -549,23 +560,23 @@ class ChatbotService:
             lead = None
             if lead_id:
                 try:
-                    lead = Lead.objects.filter(pk=int(lead_id)).first()
+                    lead = leads.filter(pk=int(lead_id)).first()
                 except (ValueError, TypeError):
                     pass
 
-            if not lead and lead_name:
-                lead = Lead.objects.filter(name__icontains=str(lead_name).strip()).first()
+            if not lead and not lead_id and lead_name:
+                lead = leads.filter(name__icontains=str(lead_name).strip()).first()
                 if not lead:
-                    lead = Lead.objects.filter(company_name__icontains=str(lead_name).strip()).first()
+                    lead = leads.filter(company_name__icontains=str(lead_name).strip()).first()
 
-            if not lead:
+            if not lead and not lead_id:
                 desc = action_payload.get("description", "")
                 id_match = re.search(r'\b(?:ID:\s*|#)(\d+)\b', desc, re.IGNORECASE)
                 if id_match:
-                    lead = Lead.objects.filter(pk=int(id_match.group(1))).first()
+                    lead = leads.filter(pk=int(id_match.group(1))).first()
 
             if not lead:
-                raise ValueError("Target lead was not found.")
+                raise PermissionError("Target lead is unavailable.")
 
             # Identify target user
             target_user_id = params.get("user_id") or params.get("assignee_id") or params.get("new_assigned_to_id") or params.get("target_user_id")
@@ -609,28 +620,8 @@ class ChatbotService:
                             Q(last_name__icontains=email_prefix)
                         ).first()
 
-                # 3. If target_str is a valid email but doesn't exist, create it if admin/manager requested it
-                if not target_user and '@' in target_str and '.' in target_str:
-                    target_user, created = User.objects.get_or_create(
-                        email=target_str.lower(),
-                        defaults={
-                            'username': target_str.lower(),
-                            'first_name': target_str.split('@')[0].capitalize(),
-                            'role': User.Role.EXECUTIVE,
-                            'is_active': True,
-                        }
-                    )
-                    if created:
-                        target_user.set_password('Crmlite@123')
-                        target_user.save()
-
-            if not target_user:
-                active_users = list(User.objects.filter(is_active=True).values_list('email', flat=True))
-                available_str = ", ".join(active_users) if active_users else "None"
-                identifier = target_email or target_user_id or "unspecified"
-                raise ValueError(
-                    f"Team member '{identifier}' was not found. Available active team members: {available_str}"
-                )
+            if not target_user or not target_user.is_active:
+                raise ValueError("Select an existing active team member.")
 
             old_user = lead.assigned_to
             lead.assigned_to = target_user
@@ -673,11 +664,11 @@ class ChatbotService:
         # -------------------------------------------------------------
         if act_type_norm in ["SCHEDULE_FOLLOWUP", "CREATE_FOLLOWUP", "SCHEDULE_TASK", "CREATE_TASK"]:
             lead_id = params.get("lead_id")
-            lead = Lead.objects.filter(pk=lead_id).first() if lead_id else None
-            if not lead and params.get("lead_name"):
-                lead = Lead.objects.filter(name__icontains=str(params["lead_name"]).strip()).first()
+            lead = leads.filter(pk=lead_id).first() if lead_id else None
+            if not lead and not lead_id and params.get("lead_name"):
+                lead = leads.filter(name__icontains=str(params["lead_name"]).strip()).first()
             if not lead:
-                raise ValueError("Target lead was not found for scheduling follow-up.")
+                raise PermissionError("Target lead is unavailable.")
 
             follow_up_date_str = params.get("date") or params.get("follow_up_at") or params.get("scheduled_at")
             purpose = params.get("purpose") or "Follow-up"
@@ -701,7 +692,7 @@ class ChatbotService:
 
             followup = FollowUp.objects.create(
                 lead=lead,
-                assigned_to=lead.assigned_to or user,
+                assigned_to=(lead.assigned_to or user) if can_manage_leads(user) else user,
                 follow_up_at=follow_up_dt,
                 purpose=purpose,
                 notes=notes,
@@ -730,11 +721,11 @@ class ChatbotService:
         if act_type_norm in ["UPDATE_LEAD_PRIORITY", "SET_PRIORITY", "CHANGE_PRIORITY"]:
             lead_id = params.get("lead_id")
             priority = str(params.get("priority") or "MEDIUM").strip().upper()
-            lead = Lead.objects.filter(pk=lead_id).first() if lead_id else None
-            if not lead and params.get("lead_name"):
-                lead = Lead.objects.filter(name__icontains=str(params["lead_name"]).strip()).first()
+            lead = leads.filter(pk=lead_id).first() if lead_id else None
+            if not lead and not lead_id and params.get("lead_name"):
+                lead = leads.filter(name__icontains=str(params["lead_name"]).strip()).first()
             if not lead:
-                raise ValueError("Target lead was not found.")
+                raise PermissionError("Target lead is unavailable.")
 
             if priority not in Lead.Priority.values:
                 raise ValueError(f"Invalid priority '{priority}'. Allowed: {', '.join(Lead.Priority.values)}")
@@ -788,7 +779,9 @@ class ChatbotService:
                 priority = Lead.Priority.MEDIUM
 
             # Default initial stage (first active stage, usually 'New')
-            stage = LeadStage.objects.filter(is_active=True).order_by('display_order').first()
+            stage = LeadStage.objects.filter(is_active=True).exclude(Q(slug='won') | Q(name__iexact='won')).order_by('display_order').first()
+            if not stage:
+                raise ValueError("No active initial stage is available.")
 
             lead = Lead.objects.create(
                 name=name,

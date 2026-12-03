@@ -57,12 +57,6 @@ export const Login = () => {
     }
   };
 
-  const fillCredentials = (quickEmail, quickPassword) => {
-    setEmail(quickEmail);
-    setPassword(quickPassword);
-    setError('');
-  };
-
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
     if (!resetEmail.trim()) {
@@ -221,32 +215,6 @@ export const Login = () => {
           </button>
         </form>
 
-        <div className="quick-login-box">
-          <div className="quick-login-title">Quick Demo Sign-In</div>
-          <div className="quick-login-buttons">
-            <button
-              type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('admin@crmlite.com', 'Admin@123')}
-            >
-              Admin / Mentor
-            </button>
-            <button
-              type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('manager@crmlite.com', 'Manager@123')}
-            >
-              Sales Manager
-            </button>
-            <button
-              type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('alex@crmlite.com', 'Alex@123')}
-            >
-              Sales Executive
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Forgot Password Modal */}

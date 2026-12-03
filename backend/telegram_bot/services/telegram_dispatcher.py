@@ -26,7 +26,7 @@ class TelegramNotificationDispatcher:
         When async_mode is True (default in server runtime), delivers in a background thread
         to ensure zero delay for HTTP requests.
         """
-        if not notification or not notification.recipient:
+        if not settings.ENABLE_TELEGRAM or not notification or not notification.recipient:
             return False
 
         if async_mode is None:
