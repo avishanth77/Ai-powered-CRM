@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     # Local CRM apps
     'accounts',
     'leads',
+    'contacts',
     'customers',
     'followups',
     'reports',

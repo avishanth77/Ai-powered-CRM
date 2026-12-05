@@ -20,6 +20,8 @@ import { Pipeline } from './pages/Pipeline';
 import { FollowUps } from './pages/FollowUps';
 import { Customers } from './pages/Customers';
 import { CustomerDetails } from './pages/CustomerDetails';
+import { Contacts } from './pages/Contacts';
+import { FileCenter } from './pages/FileCenter';
 import { Reports } from './pages/Reports';
 import { Users } from './pages/Users';
 import { Settings } from './pages/Settings';
@@ -138,11 +140,15 @@ export default function App() {
                 <Route path="leads/create" element={<LeadCreate />} />
                 <Route path="leads/:id" element={<LeadDetails />} />
                 <Route path="leads/:id/edit" element={<LeadEdit />} />
+                <Route path="contacts" element={<Contacts />} />
+                <Route path="contact" element={<Navigate to="/contacts" replace />} />
                 <Route path="pipeline" element={<Pipeline />} />
                 <Route path="calendar" element={<Calendar />} />
                 <Route path="follow-ups" element={<FollowUps />} />
                 <Route path="customers" element={<Customers />} />
                 <Route path="customers/:id" element={<CustomerDetails />} />
+                <Route path="file-center" element={<FileCenter />} />
+                <Route path="files" element={<Navigate to="/file-center" replace />} />
                 <Route path="reports" element={<Reports />} />
                 <Route
                   path="users"

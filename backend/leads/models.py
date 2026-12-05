@@ -1238,3 +1238,63 @@ class WebsiteInquiry(models.Model):
     subject = models.TextField(blank=True)
     message = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class LeadFile(models.Model):
+    """
+    File Center attachment linked to a Lead (proposals, images, contracts, quotations, documents, etc.).
+    """
+    class FileCategory(models.TextChoices):
+        PROPOSAL = 'PROPOSAL', 'Proposal'
+        IMAGE = 'IMAGE', 'Image'
+        CONTRACT = 'CONTRACT', 'Contract'
+        QUOTATION = 'QUOTATION', 'Quotation'
+        BROCHURE = 'BROCHURE', 'Brochure'
+        DOCUMENT = 'DOCUMENT', 'Document'
+        OTHER = 'OTHER', 'Other'
+
+    lead = models.ForeignKey(
+        Lead,
+        on_delete=models.CASCADE,
+        related_name='files',
+        db_index=True,
+    )
+    title = models.CharField(max_length=200, blank=True, default='')
+    category = models.CharField(
+        max_length=20,
+        choices=FileCategory.choices,
+        default=FileCategory.DOCUMENT,
+        db_index=True,
+    )
+    file = models.FileField(upload_to='leads/files/%Y/%m/')
+    original_filename = models.CharField(max_length=255, blank=True, default='')
+    file_size = models.PositiveBigIntegerField(default=0)
+    content_type = models.CharField(max_length=120, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_lead_files',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['lead', '-created_at']),
+            models.Index(fields=['category', '-created_at']),
+        ]
+
+    def delete(self, *args, **kwargs):
+        if self.file:
+            try:
+                self.file.delete(save=False)
+            except Exception:
+                pass
+        super().delete(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.title or self.original_filename} ({self.category}) - Lead #{self.lead_id}"

@@ -80,6 +80,8 @@ urlpatterns = [
     path('api/leads/', include('leads.urls')),
     path('api/leads/', include('icp.lead_urls')),
     path('api/leads/', include('pld.lead_urls')),
+    path('api/files/', include('leads.urls_files')),
+    path('api/contacts/', include('contacts.urls')),
     path('api/customers/', include('customers.urls')),
     path('api/products/', include('products.urls')),
     path('api/follow-ups/', include('followups.urls')),
