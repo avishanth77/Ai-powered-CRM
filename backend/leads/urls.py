@@ -27,6 +27,7 @@ urlpatterns = [
     # Public Web-to-Lead endpoint for external website contact forms
     path('web-to-lead/', PublicContactLeadView.as_view(), name='web-to-lead'),
     path('public/contact/', PublicContactLeadView.as_view(), name='public-contact-lead'),
+    path('public-contact/', PublicContactLeadView.as_view(), name='public-contact-alias'),
 
     path('<int:lead_id>/comments/', LeadCommentsView.as_view(), name='lead-comments'),
     path('comments/<int:pk>/', InternalCommentDetailView.as_view(), name='comment-detail'),

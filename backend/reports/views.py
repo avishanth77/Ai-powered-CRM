@@ -1,7 +1,7 @@
 import csv
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.db.models import Count, Sum, Q, Avg
 from django.db.models.functions import TruncMonth, TruncDate
@@ -13,6 +13,7 @@ from leads.models import Lead, LeadSource, LeadStage, LeadHandover
 from customers.models import Customer
 from followups.models import FollowUp
 from accounts.models import User
+from accounts.permissions import IsManagerOrAdmin
 
 class ReportSummaryView(APIView):
     """
@@ -296,12 +297,39 @@ def get_filtered_leads_queryset(user, query_params):
     return qs.order_by('-created_at')
 
 
+FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+
+def sanitize_csv_cell(val):
+    """
+    Neutralize CSV / Spreadsheet Formula Injection (OWASP).
+    If a string cell begins with formula triggering characters (=, +, -, @, \\t, \\r),
+    prepend a single quote (') to force spreadsheets to parse the value as text.
+    """
+    if val is None:
+        return ''
+    s = str(val)
+    if s.startswith(FORMULA_PREFIXES):
+        return f"'{s}"
+    return s
+
+
+class Echo:
+    """An object that implements just the write method of the file-like interface for CSV streaming."""
+    def write(self, value):
+        return value
+
+
+MAX_EXPORT_ROWS = 10000
+
+
 class ReportExportView(APIView):
     """
     CSV Data Export Endpoint.
     Generates downloadable CSV for Leads, Customers, or Follow-ups.
+    Restricted to Managers and Admins.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsManagerOrAdmin]
     renderer_classes = [CSVRenderer]
 
 
@@ -324,49 +352,44 @@ class ReportExportView(APIView):
 
     def export_leads(self, request, user):
         qs = get_filtered_leads_queryset(user, request.query_params)
-
-        response = HttpResponse(content_type='text/csv')
         filename = f"crm_lite_leads_report_{timezone.now():%Y%m%d_%H%M%S}.csv"
+
+        header = [
+            'Lead ID', 'Name', 'Company', 'Phone', 'Email', 'Source',
+            'Status', 'Priority', 'Expected Value', 'Assigned To',
+            'Created By', 'Created Date', 'Converted Date', 'Lost Reason', 'Address'
+        ]
+
+        def stream_csv():
+            buffer = Echo()
+            writer = csv.writer(buffer)
+            yield writer.writerow(header)
+            count = 0
+            for lead in qs.iterator(chunk_size=500):
+                if count >= MAX_EXPORT_ROWS:
+                    break
+                row = [
+                    lead.id,
+                    sanitize_csv_cell(lead.name),
+                    sanitize_csv_cell(lead.company_name),
+                    sanitize_csv_cell(lead.phone),
+                    sanitize_csv_cell(lead.email),
+                    sanitize_csv_cell(lead.source.name if lead.source else 'N/A'),
+                    lead.status,
+                    lead.priority,
+                    str(lead.expected_value),
+                    sanitize_csv_cell(lead.assigned_to.get_full_name() if lead.assigned_to else 'Unassigned'),
+                    sanitize_csv_cell(lead.created_by.get_full_name() if lead.created_by else 'System'),
+                    lead.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    lead.converted_at.strftime('%Y-%m-%d %H:%M:%S') if lead.converted_at else '',
+                    sanitize_csv_cell(lead.lost_reason),
+                    sanitize_csv_cell(lead.address)
+                ]
+                yield writer.writerow(row)
+                count += 1
+
+        response = StreamingHttpResponse(stream_csv(), content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
-
-        writer = csv.writer(response)
-        writer.writerow([
-            'Lead ID',
-            'Name',
-            'Company',
-            'Phone',
-            'Email',
-            'Source',
-            'Status',
-            'Priority',
-            'Expected Value',
-            'Assigned To',
-            'Created By',
-            'Created Date',
-            'Converted Date',
-            'Lost Reason',
-            'Address'
-        ])
-
-        for lead in qs:
-            writer.writerow([
-                lead.id,
-                lead.name,
-                lead.company_name or '',
-                lead.phone,
-                lead.email or '',
-                lead.source.name if lead.source else 'N/A',
-                lead.status,
-                lead.priority,
-                str(lead.expected_value),
-                lead.assigned_to.get_full_name() if lead.assigned_to else 'Unassigned',
-                lead.created_by.get_full_name() if lead.created_by else 'System',
-                lead.created_at.strftime('%Y-%m-%d %H:%M:%S'),
-                lead.converted_at.strftime('%Y-%m-%d %H:%M:%S') if lead.converted_at else '',
-                lead.lost_reason or '',
-                lead.address or ''
-            ])
-
         return response
 
     def export_customers(self, request, user):
@@ -374,24 +397,31 @@ class ReportExportView(APIView):
         if user.role == 'EXECUTIVE' and not user.is_superuser:
             qs = qs.filter(created_by=user)
 
-        response = HttpResponse(content_type='text/csv')
         filename = f"crm_lite_customers_report_{timezone.now():%Y%m%d_%H%M%S}.csv"
+        header = ['Customer ID', 'Name', 'Company', 'Phone', 'Email', 'Converted Date', 'Created By']
+
+        def stream_csv():
+            buffer = Echo()
+            writer = csv.writer(buffer)
+            yield writer.writerow(header)
+            count = 0
+            for c in qs.iterator(chunk_size=500):
+                if count >= MAX_EXPORT_ROWS:
+                    break
+                row = [
+                    c.id,
+                    sanitize_csv_cell(c.name),
+                    sanitize_csv_cell(c.company_name),
+                    sanitize_csv_cell(c.phone),
+                    sanitize_csv_cell(c.email),
+                    c.converted_at.strftime('%Y-%m-%d %H:%M:%S') if c.converted_at else '',
+                    sanitize_csv_cell(c.created_by.get_full_name() if c.created_by else 'System')
+                ]
+                yield writer.writerow(row)
+                count += 1
+
+        response = StreamingHttpResponse(stream_csv(), content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
-
-        writer = csv.writer(response)
-        writer.writerow(['Customer ID', 'Name', 'Company', 'Phone', 'Email', 'Converted Date', 'Created By'])
-
-        for c in qs:
-            writer.writerow([
-                c.id,
-                c.name,
-                c.company_name or '',
-                c.phone,
-                c.email or '',
-                c.converted_at.strftime('%Y-%m-%d %H:%M:%S') if c.converted_at else '',
-                c.created_by.get_full_name() if c.created_by else 'System'
-            ])
-
         return response
 
     def export_followups(self, request, user):
@@ -399,24 +429,31 @@ class ReportExportView(APIView):
         if user.role == 'EXECUTIVE' and not user.is_superuser:
             qs = qs.filter(assigned_to=user)
 
-        response = HttpResponse(content_type='text/csv')
         filename = f"crm_lite_followups_report_{timezone.now():%Y%m%d_%H%M%S}.csv"
+        header = ['Follow-up ID', 'Lead Name', 'Purpose', 'Scheduled At', 'Status', 'Assigned To', 'Outcome']
+
+        def stream_csv():
+            buffer = Echo()
+            writer = csv.writer(buffer)
+            yield writer.writerow(header)
+            count = 0
+            for f in qs.iterator(chunk_size=500):
+                if count >= MAX_EXPORT_ROWS:
+                    break
+                row = [
+                    f.id,
+                    sanitize_csv_cell(f.lead.name if f.lead else 'N/A'),
+                    sanitize_csv_cell(f.purpose),
+                    f.follow_up_at.strftime('%Y-%m-%d %H:%M:%S'),
+                    f.status,
+                    sanitize_csv_cell(f.assigned_to.get_full_name() if f.assigned_to else 'Unassigned'),
+                    sanitize_csv_cell(f.outcome)
+                ]
+                yield writer.writerow(row)
+                count += 1
+
+        response = StreamingHttpResponse(stream_csv(), content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
-
-        writer = csv.writer(response)
-        writer.writerow(['Follow-up ID', 'Lead Name', 'Purpose', 'Scheduled At', 'Status', 'Assigned To', 'Outcome'])
-
-        for f in qs:
-            writer.writerow([
-                f.id,
-                f.lead.name if f.lead else 'N/A',
-                f.purpose,
-                f.follow_up_at.strftime('%Y-%m-%d %H:%M:%S'),
-                f.status,
-                f.assigned_to.get_full_name() if f.assigned_to else 'Unassigned',
-                f.outcome or ''
-            ])
-
         return response
 
 

@@ -446,7 +446,9 @@ class LeadICPQualifyView(APIView):
                 is_active=True
             ).order_by('display_order', 'id').first()
 
-            if next_stage:
+            from leads.permissions import is_won_stage
+
+            if next_stage and not is_won_stage(next_stage):
                 old_stage = current_stage
                 lead.stage = next_stage
                 lead.save(update_fields=['stage', 'updated_at'])

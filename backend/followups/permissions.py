@@ -1,4 +1,19 @@
-from rest_framework.permissions import BasePermission, SAFE_METHODS
+from django.db.models import Q
+from rest_framework.permissions import BasePermission
+from leads.models import Lead
+from leads.permissions import can_manage_leads, scope_leads
+
+
+def scope_followups(queryset, user):
+    if not user or not user.is_authenticated or not user.is_active:
+        return queryset.none()
+    if can_manage_leads(user):
+        return queryset
+    leads = scope_leads(Lead.objects.all(), user).values('pk')
+    return queryset.filter(assigned_to=user).filter(
+        Q(lead__isnull=True) | Q(lead_id__in=leads),
+        Q(customer__lead__isnull=True) | Q(customer__lead_id__in=leads),
+    )
 
 class FollowUpPermission(BasePermission):
     """

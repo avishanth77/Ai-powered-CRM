@@ -25,8 +25,8 @@ class TelegramProfile(models.Model):
     first_name = models.CharField(max_length=255, blank=True)
     last_name = models.CharField(max_length=255, blank=True)
 
-    # 6-digit connection PIN verification
-    verification_code = models.CharField(max_length=6, blank=True, null=True, db_index=True)
+    # One-time connection code
+    verification_code = models.CharField(max_length=32, blank=True, null=True, db_index=True)
     code_expires_at = models.DateTimeField(blank=True, null=True)
     is_verified = models.BooleanField(default=False)
 
@@ -58,8 +58,8 @@ class TelegramProfile(models.Model):
         return f"{self.user.email} -> {handle} ({status})"
 
     def generate_verification_code(self, expiry_minutes=15) -> str:
-        """Generates a secure 6-digit one-time PIN for linking the Telegram account."""
-        code = str(secrets.randbelow(900000) + 100000)  # Cryptographic 6-digit number
+        """Generates a cryptographically random one-time code for linking the Telegram account."""
+        code = secrets.token_urlsafe(24)
         self.verification_code = code
         self.code_expires_at = timezone.now() + timedelta(minutes=expiry_minutes)
         self.save(update_fields=['verification_code', 'code_expires_at'])

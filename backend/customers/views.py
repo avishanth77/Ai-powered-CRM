@@ -19,6 +19,29 @@ class CustomerPermission(permissions.BasePermission):
         # Only Admins and Managers can edit or create direct customers
         return request.user.role in ['ADMIN', 'MANAGER'] or request.user.is_superuser
 
+    def has_object_permission(self, request, view, obj):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser or user.role in ['ADMIN', 'MANAGER']:
+            return True
+        if request.method in permissions.SAFE_METHODS:
+            return bool(
+                (obj.lead and (obj.lead.assigned_to_id == user.id or obj.lead.created_by_id == user.id))
+                or obj.created_by_id == user.id
+            )
+        return False
+
+
+def scope_customers(queryset, user):
+    if not user or not user.is_authenticated or not user.is_active:
+        return queryset.none()
+    if user.is_superuser or user.role in ('ADMIN', 'MANAGER'):
+        return queryset
+    return queryset.filter(
+        Q(lead__assigned_to=user) | Q(lead__created_by=user) | Q(created_by=user)
+    )
+
 
 class CustomerFilter(django_filters.FilterSet):
     # Origin filter: 'won_lead' (converted from Won lead), 'direct' (direct customer)
@@ -55,17 +78,9 @@ class CustomerViewSet(viewsets.ModelViewSet):
     ordering = ['-converted_at']
 
     def get_queryset(self):
-        # Auto-sync any Won leads without customer profile
-        won_leads_missing_profile = Lead.objects.filter(
-            Q(stage__slug='won') | Q(stage__name__iexact='won'),
-            customer_profile__isnull=True
-        )
-        if won_leads_missing_profile.exists():
-            from leads.views import ensure_customer_for_won_lead
-            for w_lead in won_leads_missing_profile:
-                ensure_customer_for_won_lead(w_lead)
-
-        return Customer.objects.select_related('lead', 'lead__source', 'created_by').all().order_by('-converted_at')
+        user = self.request.user
+        qs = Customer.objects.select_related('lead', 'lead__source', 'created_by').order_by('-converted_at')
+        return scope_customers(qs, user)
 
     def perform_create(self, serializer):
         customer = serializer.save(created_by=self.request.user)

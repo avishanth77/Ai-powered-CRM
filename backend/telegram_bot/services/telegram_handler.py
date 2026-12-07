@@ -3,11 +3,14 @@ import re
 from datetime import timedelta
 from typing import Dict, Any, Optional
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Q
 
 from accounts.models import User
 from leads.models import Lead, LeadStage, LeadStageTask
+from leads.permissions import can_manage_leads, can_win_lead, is_won_stage, scope_leads
 from followups.models import FollowUp
+from followups.permissions import scope_followups
 from ai.services.chatbot_service import ChatbotService
 from ai.services.crm_tools import CRMTools
 from ..models import TelegramProfile, TelegramActionSession
@@ -48,20 +51,20 @@ class TelegramUpdateHandler:
         first_name = from_user.get('first_name', '')
         last_name = from_user.get('last_name', '')
 
-        if not chat_id or not text:
+        if chat.get('type') != 'private' or not chat_id or from_user.get('id') != chat_id or not text:
             return
 
         # Check if chat is already linked to a verified CRM user
         profile = TelegramProfile.objects.filter(chat_id=chat_id, is_verified=True).select_related('user').first()
 
         # Handle account linking commands (/start <code>, /connect <code>)
-        if text.startswith('/start') or text.startswith('/connect'):
+        if text.split()[0].lower() in ('/start', '/connect'):
             self._handle_connect(chat_id, text, username, first_name, last_name, profile)
             return
 
-        # Handle direct 6-digit PIN entry (with or without brackets <...>)
+        # Handle direct connection code entry (with or without brackets <...>)
         cleaned_pin = text.strip("<>#\"'`* ")
-        if not profile and re.fullmatch(r'\d{6}', cleaned_pin):
+        if not profile and re.fullmatch(r'[A-Za-z0-9_-]{32}', cleaned_pin):
             self._handle_connect(chat_id, f"/connect {cleaned_pin}", username, first_name, last_name, profile)
             return
 
@@ -73,9 +76,9 @@ class TelegramUpdateHandler:
                 "Your Telegram account is not yet connected to CRM Lite.\n\n"
                 "<b>How to connect:</b>\n"
                 "1. Sign in to your CRM Web app.\n"
-                "2. Go to <b>Settings &gt; Telegram Bot</b> and generate your 6-digit PIN.\n"
+                "2. Go to <b>Settings &gt; Telegram Bot</b> and generate your one-time connection code.\n"
                 "3. Reply here with: <code>/connect &lt;YOUR-PIN&gt;</code>\n\n"
-                "<i>Example:</i> <code>/connect 481920</code>"
+                "<i>Example:</i> <code>/connect YOUR_CODE</code>"
             )
             return
 
@@ -125,12 +128,7 @@ class TelegramUpdateHandler:
         parts = text.split()
         raw_code = parts[1].strip() if len(parts) > 1 else None
 
-        # Clean off any angle brackets, quotes, or extract exact 6 digits
-        code = None
-        if raw_code:
-            cleaned = raw_code.strip("<>#\"'`* ")
-            match = re.search(r'\d{6}', cleaned)
-            code = match.group(0) if match else cleaned
+        code = raw_code.strip("<>#\"'`* ") if raw_code else None
 
         if not code:
             if existing_profile:
@@ -152,23 +150,13 @@ class TelegramUpdateHandler:
                 )
             return
 
-        # Find profile with matching pending verification code
-        target_profile = TelegramProfile.objects.filter(verification_code=code).first()
-        if not target_profile:
-            self.client.send_message(
-                chat_id,
-                "❌ <b>Invalid or Expired PIN</b>\n\n"
-                "Please generate a fresh 6-digit PIN in CRM Web Settings &gt; Telegram Bot and try again."
+        with transaction.atomic():
+            target_profile = TelegramProfile.objects.select_for_update().filter(
+                verification_code=code, code_expires_at__gt=timezone.now(), user__is_active=True,
+            ).first() if re.fullmatch(r'[A-Za-z0-9_-]{32}', code) else None
+            success = target_profile and target_profile.verify_code(
+                code=code, chat_id=chat_id, username=username, first_name=first_name, last_name=last_name,
             )
-            return
-
-        success = target_profile.verify_code(
-            code=code,
-            chat_id=chat_id,
-            username=username,
-            first_name=first_name,
-            last_name=last_name
-        )
 
         if success:
             crm_user = target_profile.user
@@ -531,30 +519,41 @@ class TelegramUpdateHandler:
         cq_id = callback_query.get('id')
         data = callback_query.get('data', '')
         message = callback_query.get('message', {})
-        chat_id = message.get('chat', {}).get('id')
+        chat = message.get('chat', {})
+        chat_id = chat.get('id')
+        if chat.get('type') != 'private' or not chat_id or callback_query.get('from', {}).get('id') != chat_id:
+            return
         message_id = message.get('message_id')
 
         profile = TelegramProfile.objects.filter(chat_id=chat_id, is_verified=True).select_related('user').first()
-        if not profile:
+        if not profile or not profile.user.is_active:
             self.client.answer_callback_query(cq_id, "Please authenticate using /connect first.", show_alert=True)
             return
 
         user = profile.user
+        leads = scope_leads(Lead.objects.all(), user)
 
         # 1. Action Confirmation: act_confirm_<session_id>
         if data.startswith('act_confirm_'):
             session_id = data.replace('act_confirm_', '')
-            session = TelegramActionSession.objects.filter(pk=session_id, user=user).first()
 
-            if not session or not session.is_valid():
-                self.client.answer_callback_query(cq_id, "This action request has expired or already been handled.", show_alert=True)
-                return
+            # Atomic single-use claim with row locking
+            with transaction.atomic():
+                session = TelegramActionSession.objects.select_for_update().filter(
+                    pk=session_id, user=user, chat_id=chat_id
+                ).first()
+
+                if not session or not session.is_valid():
+                    self.client.answer_callback_query(cq_id, "This action request has expired or already been handled.", show_alert=True)
+                    return
+
+                # Mark as EXECUTED immediately within the transaction to prevent replay/duplicate execution
+                session.status = TelegramActionSession.Status.EXECUTED
+                session.save(update_fields=['status'])
 
             try:
                 # Execute verified write action via ChatbotService
                 res = ChatbotService.execute_confirmed_action(user, session.action_payload)
-                session.status = TelegramActionSession.Status.EXECUTED
-                session.save(update_fields=['status'])
 
                 self.client.answer_callback_query(cq_id, "Action executed successfully!")
 
@@ -593,7 +592,7 @@ class TelegramUpdateHandler:
         # 2. Action Cancellation: act_cancel_<session_id>
         elif data.startswith('act_cancel_'):
             session_id = data.replace('act_cancel_', '')
-            session = TelegramActionSession.objects.filter(pk=session_id, user=user).first()
+            session = TelegramActionSession.objects.filter(pk=session_id, user=user, chat_id=chat_id).first()
             if session:
                 session.status = TelegramActionSession.Status.CANCELLED
                 session.save(update_fields=['status'])
@@ -604,7 +603,7 @@ class TelegramUpdateHandler:
         # 3. Complete FollowUp: followup_done_<followup_id>
         elif data.startswith('followup_done_'):
             f_id = data.replace('followup_done_', '')
-            followup = FollowUp.objects.filter(pk=f_id).first()
+            followup = scope_followups(FollowUp.objects.all(), user).filter(pk=f_id).first()
             if followup:
                 followup.status = FollowUp.Status.COMPLETED
                 followup.outcome = f"Completed via Telegram by {user.get_full_name() or user.email}"
@@ -621,7 +620,7 @@ class TelegramUpdateHandler:
         # 4. Lead Details: lead_detail_<id>
         elif data.startswith('lead_detail_'):
             lead_id = data.replace('lead_detail_', '')
-            lead = Lead.objects.filter(pk=lead_id).select_related('stage', 'assigned_to').first()
+            lead = leads.filter(pk=lead_id).select_related('stage', 'assigned_to').first()
             if lead:
                 self.client.answer_callback_query(cq_id)
                 deal_val = f"${lead.expected_value:,.2f}" if lead.expected_value is not None else "$0.00"
@@ -663,7 +662,7 @@ class TelegramUpdateHandler:
         # 4b. Lead Stage Selection: lead_move_<id>
         elif data.startswith('lead_move_'):
             lead_id = data.replace('lead_move_', '')
-            lead = Lead.objects.filter(pk=lead_id).select_related('stage').first()
+            lead = leads.filter(pk=lead_id).select_related('stage').first()
             if lead:
                 self.client.answer_callback_query(cq_id)
                 stages = LeadStage.objects.filter(is_active=True).order_by('display_order')
@@ -696,14 +695,18 @@ class TelegramUpdateHandler:
             parts = data.split('_')
             if len(parts) == 3:
                 l_id, s_id = parts[1], parts[2]
-                lead = Lead.objects.filter(pk=l_id).first()
-                new_stage = LeadStage.objects.filter(pk=s_id).first()
+                lead = leads.filter(pk=l_id).first()
+                new_stage = LeadStage.objects.filter(pk=s_id, is_active=True).first()
                 if not lead or not new_stage:
                     self.client.answer_callback_query(cq_id, "Lead or stage not found.", show_alert=True)
                     return
 
                 if lead.stage and lead.stage.id == new_stage.id:
                     self.client.answer_callback_query(cq_id, f"Lead is already in {new_stage.name}.")
+                    return
+
+                if is_won_stage(new_stage) and not can_win_lead(user, lead):
+                    self.client.answer_callback_query(cq_id, "Only a manager or admin can move a qualified lead to Won.", show_alert=True)
                     return
 
                 # Enforce stage progression rules & mandatory stage tasks
@@ -758,6 +761,9 @@ class TelegramUpdateHandler:
                 old_stage_name = old_stage.name if old_stage else 'None'
                 lead.stage = new_stage
                 lead.save(update_fields=['stage', 'updated_at'])
+                if is_won_stage(new_stage):
+                    from leads.views import ensure_customer_for_won_lead
+                    ensure_customer_for_won_lead(lead, user)
 
                 # Trigger automated task assignments on stage transition
                 execute_stage_task_automations(
@@ -799,18 +805,22 @@ class TelegramUpdateHandler:
                 t_id = parts[2]
                 l_id = parts[3] if len(parts) > 3 else None
                 s_id = parts[4] if len(parts) > 4 else None
-                from leads.models import LeadStageTask
                 from leads.services import complete_stage_task, check_stage_progression
 
-                task = LeadStageTask.objects.filter(pk=t_id).first()
-                lead = Lead.objects.filter(pk=l_id).first() if l_id else None
-                target_stage = LeadStage.objects.filter(pk=s_id).first() if s_id else None
+                tasks = LeadStageTask.objects.select_related('lead', 'dependency').filter(pk=t_id)
+                if not can_manage_leads(user):
+                    tasks = tasks.filter(Q(assigned_to=user) | Q(lead__in=leads))
+                if l_id:
+                    tasks = tasks.filter(lead_id=l_id)
+                task = tasks.first()
+                if not task or task.is_blocked_by_dependency:
+                    self.client.answer_callback_query(cq_id, "Task unavailable or blocked by a dependency.", show_alert=True)
+                    return
+                lead = task.lead
+                target_stage = LeadStage.objects.filter(pk=s_id, is_active=True).first() if s_id else None
 
-                if task:
-                    complete_stage_task(task, actor=user, outcome_notes="Completed via Telegram Bot")
-                    self.client.answer_callback_query(cq_id, f"✅ Completed: {task.title}")
-                else:
-                    self.client.answer_callback_query(cq_id, "Task not found.")
+                complete_stage_task(task, actor=user, outcome_notes="Completed via Telegram Bot")
+                self.client.answer_callback_query(cq_id, f"✅ Completed: {task.title}")
 
                 if lead and target_stage and lead.stage and lead.stage.id != target_stage.id:
                     can_progress, missing_tasks, _ = check_stage_progression(lead, target_stage, actor=user)

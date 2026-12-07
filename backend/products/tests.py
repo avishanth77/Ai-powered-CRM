@@ -137,7 +137,7 @@ class MultiProductCRMTests(TestCase):
             name='Won Enterprise Deal',
             phone='999-888-7777',
             email='vp@enterprisecorp.com',
-            stage=self.stage_new
+            stage=LeadStage.objects.get(slug='qualified')
         )
         LeadProduct.objects.create(lead=lead, product=self.prod_erp, unit_price=self.prod_erp.unit_price, quantity=2)
 

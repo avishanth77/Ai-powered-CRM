@@ -1,4 +1,34 @@
+from django.db.models import Q
 from rest_framework.permissions import BasePermission, SAFE_METHODS
+
+
+def can_manage_leads(user):
+    return bool(user and user.is_authenticated and user.is_active and (
+        user.is_superuser or user.role in ('ADMIN', 'MANAGER')
+    ))
+
+
+def scope_leads(queryset, user):
+    if not user or not user.is_authenticated or not user.is_active:
+        return queryset.none()
+    if can_manage_leads(user):
+        return queryset
+    return queryset.filter(Q(assigned_to=user) | Q(created_by=user))
+
+
+def can_access_lead(user, lead):
+    return bool(user and user.is_authenticated and user.is_active and (
+        can_manage_leads(user) or user.pk in (lead.assigned_to_id, lead.created_by_id)
+    ))
+
+
+def is_won_stage(stage):
+    return stage and (stage.slug == 'won' or stage.name.casefold() == 'won')
+
+
+def can_win_lead(user, lead):
+    return bool(can_manage_leads(user) and lead and lead.stage and lead.stage.slug == 'qualified')
+
 
 class LeadPermission(BasePermission):
     """
@@ -19,17 +49,9 @@ class LeadPermission(BasePermission):
 
     def has_object_permission(self, request, view, obj):
         user = request.user
-        if user.role in ['ADMIN', 'MANAGER'] or user.is_superuser:
-            if request.method == 'DELETE' and not (user.role == 'ADMIN' or user.is_superuser):
-                return False  # Only Admin can delete
-            return True
-
-        # Executive role
-        if request.method == 'DELETE':
-            return False  # Executive cannot delete
-
-        # Executive can only access if assigned or creator
-        return obj.assigned_to_id == user.id or obj.created_by_id == user.id
+        if request.method == 'DELETE' and not (user.role == 'ADMIN' or user.is_superuser):
+            return False
+        return can_access_lead(user, obj)
 
 
 class LeadSourcePermission(BasePermission):
@@ -43,6 +65,27 @@ class LeadSourcePermission(BasePermission):
         if request.method in SAFE_METHODS:
             return True
         return request.user.role in ['ADMIN', 'MANAGER'] or request.user.is_superuser
+
+
+class PipelinePermission(BasePermission):
+    """
+    Pipeline Permissions:
+    - Read (GET, HEAD, OPTIONS): Any authenticated user
+    - Write/Modify/Delete/Clone: Admin only
+    """
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS:
+            return True
+        return request.user.role == 'ADMIN' or request.user.is_superuser
+
+    def has_object_permission(self, request, view, obj):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS:
+            return True
+        return request.user.role == 'ADMIN' or request.user.is_superuser
 
 
 class LeadStagePermission(BasePermission):

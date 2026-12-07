@@ -1,17 +1,20 @@
 
 from decimal import Decimal
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 from rest_framework import status
 
 from accounts.models import User
 from activity.models import ActivityLog
 from notifications.models import Notification
-from leads.models import Lead, LeadStage, LeadSource, LeadNote, StageTaskRule, LeadStageTask
+from leads.models import Lead, LeadStage, LeadSource, LeadNote, StageTaskRule, LeadStageTask, WebsiteInquiry
 
 
+@override_settings(ENABLE_PUBLIC_LEAD_INTAKE=True)
 class WebToLeadApiTests(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.client = APIClient()
 
         # Create Users
@@ -87,12 +90,10 @@ class WebToLeadApiTests(TestCase):
         }
 
         response = self.client.post(self.url, payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(response.data['success'])
-        self.assertTrue(response.data['is_new'])
-        lead_id = response.data['lead_id']
-
-        lead = Lead.objects.get(id=lead_id)
+        self.assertEqual(set(response.data), {'success', 'message'})
+        lead = Lead.objects.get(email=payload['email'])
         self.assertEqual(lead.name, 'Alice Wonder')
         self.assertEqual(lead.email, 'alice@example.com')
         self.assertEqual(lead.phone, '+1 555-0199')
@@ -127,10 +128,10 @@ class WebToLeadApiTests(TestCase):
             'inquiry': 'Looking for pricing details.'
         }
         response = self.client.post(self.url, payload, format='multipart')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(response.data['success'])
 
-        lead = Lead.objects.get(id=response.data['lead_id'])
+        lead = Lead.objects.get(email=payload['email'])
         self.assertEqual(lead.name, 'Bob Builder')
         self.assertEqual(lead.company_name, 'Builder Co')
 
@@ -142,15 +143,15 @@ class WebToLeadApiTests(TestCase):
             'message': 'Please email me your brochure.'
         }
         response = self.client.post(self.url, payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
 
-        lead = Lead.objects.get(id=response.data['lead_id'])
+        lead = Lead.objects.get(email=payload['email'])
         self.assertEqual(lead.name, 'Charlie NoPhone')
         self.assertEqual(lead.email, 'charlie@email.com')
         self.assertEqual(lead.phone, 'Not provided')
 
     def test_honeypot_spam_trap(self):
-        """If a bot fills a hidden honeypot field, silently return 200 without creating lead."""
+        """If a bot fills a hidden honeypot field, silently return 202 without creating lead."""
         initial_lead_count = Lead.objects.count()
         payload = {
             'name': 'Spam Bot',
@@ -160,11 +161,11 @@ class WebToLeadApiTests(TestCase):
             'message': 'Click here for free money'
         }
         response = self.client.post(self.url, payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(response.data['success'])
         self.assertEqual(Lead.objects.count(), initial_lead_count)
 
-    def test_duplicate_recontact_appends_note(self):
+    def test_duplicate_recontact_is_private_and_does_not_modify_lead(self):
         """Existing active lead submits contact form again with a new message."""
         existing_lead = Lead.objects.create(
             name='David Existing',
@@ -184,15 +185,20 @@ class WebToLeadApiTests(TestCase):
         }
 
         response = self.client.post(self.url, payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(response.data['success'])
-        self.assertFalse(response.data['is_new'])
-        self.assertEqual(response.data['lead_id'], existing_lead.id)
+        self.assertEqual(set(response.data), {'success', 'message'})
+        self.assertFalse(LeadNote.objects.filter(lead=existing_lead).exists())
+        self.assertIn('Following up on my previous message', WebsiteInquiry.objects.get(email=existing_lead.email).message)
+        fresh = self.client.post(self.url, {'name': 'New Contact', 'email': 'new@example.com'}, format='json')
+        self.assertEqual(response.data, fresh.data)
 
-        # Check note was added to the existing lead
-        notes = LeadNote.objects.filter(lead=existing_lead)
-        self.assertEqual(notes.count(), 1)
-        self.assertIn('Following up on my previous message', notes.first().note_text)
+    @override_settings(ENABLE_PUBLIC_LEAD_INTAKE=False)
+    def test_intake_disabled_on_every_alias(self):
+        for path in ('web-to-lead/', 'public/contact/', 'public-contact/'):
+            with self.subTest(path=path):
+                response = self.client.post(f'/api/leads/{path}', {'name': 'Test'}, format='json')
+                self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_validation_errors(self):
         """Missing name or both contact methods returns HTTP 400."""
@@ -214,5 +220,5 @@ class WebToLeadApiTests(TestCase):
             'message': 'Testing alias route.'
         }
         res = self.client.post('/api/leads/public/contact/', payload, format='json')
-        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(res.data['success'])

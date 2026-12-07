@@ -34,6 +34,28 @@ export const Login = () => {
 
   const from = location.state?.from?.pathname || '/dashboard';
 
+  const devQuickEmail = import.meta.env.DEV ? import.meta.env.VITE_DEV_QUICK_LOGIN_EMAIL : '';
+  const devQuickPassword = import.meta.env.DEV ? import.meta.env.VITE_DEV_QUICK_LOGIN_PASSWORD : '';
+
+  const handleQuickLogin = async () => {
+    if (!devQuickEmail || !devQuickPassword) return;
+    setEmail(devQuickEmail);
+    setPassword(devQuickPassword);
+    setLoading(true);
+    setError('');
+    try {
+      const user = await login(devQuickEmail, devQuickPassword);
+      showToast(`Welcome back, ${user.first_name || user.email}!`, 'success');
+      navigate(from, { replace: true });
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Invalid credentials. Please try again.');
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email || !password) {
@@ -55,12 +77,6 @@ export const Login = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const fillCredentials = (quickEmail, quickPassword) => {
-    setEmail(quickEmail);
-    setPassword(quickPassword);
-    setError('');
   };
 
   const handleForgotSubmit = async (e) => {
@@ -221,32 +237,20 @@ export const Login = () => {
           </button>
         </form>
 
-        <div className="quick-login-box">
-          <div className="quick-login-title">Quick Demo Sign-In</div>
-          <div className="quick-login-buttons">
+        {import.meta.env.DEV && devQuickEmail && devQuickPassword && (
+          <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
             <button
               type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('admin@crmlite.com', 'Admin@123')}
+              className="btn btn-secondary"
+              style={{ width: '100%', padding: '0.65rem', justifyContent: 'center' }}
+              onClick={handleQuickLogin}
+              disabled={loading}
             >
-              Admin / Mentor
-            </button>
-            <button
-              type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('manager@crmlite.com', 'Manager@123')}
-            >
-              Sales Manager
-            </button>
-            <button
-              type="button"
-              className="quick-role-btn"
-              onClick={() => fillCredentials('alex@crmlite.com', 'Alex@123')}
-            >
-              Sales Executive
+              Quick Login ({devQuickEmail})
             </button>
           </div>
-        </div>
+        )}
+
       </div>
 
       {/* Forgot Password Modal */}

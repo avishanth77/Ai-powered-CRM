@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework import status
-from .models import ChatMessage
+from chat.models import ChatMessage
 
 User = get_user_model()
 
@@ -91,4 +91,33 @@ class ChatTests(TestCase):
         self.assertTrue(conv_res.data['success'])
         # Should list both Bob and Charlie even though there are no messages
         self.assertGreaterEqual(conv_res.data['count'], 2)
+
+    def test_incremental_chat_polling_and_limit(self):
+        self.client.force_authenticate(user=self.user1)
+
+        # Create 5 sequential messages
+        msgs = []
+        for i in range(5):
+            msg = ChatMessage.objects.create(
+                sender=self.user1 if i % 2 == 0 else self.user2,
+                recipient=self.user2 if i % 2 == 0 else self.user1,
+                message=f"Message {i}"
+            )
+            msgs.append(msg)
+
+        # Initial fetch with limit=3
+        res = self.client.get(f'/api/chat/messages/?user_id={self.user2.id}&limit=3')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data['data']), 3)
+        self.assertEqual(res.data['data'][-1]['id'], msgs[-1].id)
+
+        # Incremental fetch after message 2
+        mid_id = msgs[2].id
+        inc_res = self.client.get(f'/api/chat/messages/?user_id={self.user2.id}&after_id={mid_id}')
+        self.assertEqual(inc_res.status_code, status.HTTP_200_OK)
+        # Should only return messages 3 and 4
+        self.assertEqual(len(inc_res.data['data']), 2)
+        returned_ids = [m['id'] for m in inc_res.data['data']]
+        self.assertEqual(returned_ids, [msgs[3].id, msgs[4].id])
+        self.assertEqual(inc_res.data['last_id'], msgs[4].id)
 

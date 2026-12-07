@@ -25,6 +25,8 @@ import {
   UserCheck,
   Send,
   MessageSquare,
+  Contact,
+  FolderOpen,
 } from 'lucide-react';
 
 export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
@@ -101,6 +103,12 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
       show: true,
     },
     {
+      label: 'Contacts',
+      path: '/contacts',
+      icon: Contact,
+      show: true,
+    },
+    {
       label: 'Pipeline',
       path: '/pipeline',
       icon: Kanban,
@@ -122,6 +130,12 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
       label: 'Customers',
       path: '/customers',
       icon: Briefcase,
+      show: true,
+    },
+    {
+      label: 'File Center',
+      path: '/file-center',
+      icon: FolderOpen,
       show: true,
     },
     {

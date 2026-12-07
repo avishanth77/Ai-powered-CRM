@@ -6,7 +6,6 @@ import {
   Check,
   Send,
   Sparkles,
-  ExternalLink,
   ShieldCheck,
   AlertCircle,
   HelpCircle,
@@ -490,25 +489,11 @@ async function submitContactForm(formData) {
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#065F46', fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.35rem' }}>
                     <CheckCircle2 size={18} color="#10B981" />
-                    {submissionResult.data.is_new ? 'New Lead Captured Successfully!' : 'Repeat Inquiry Recorded!'}
+                    Inquiry accepted
                   </div>
                   <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.8rem', color: '#047857' }}>
                     {submissionResult.data.message}
                   </p>
-                  {submissionResult.data.lead && (
-                    <div style={{ fontSize: '0.75rem', color: '#065F46', background: 'rgba(255,255,255,0.7)', padding: '0.5rem', borderRadius: '6px', marginBottom: '0.5rem' }}>
-                      <div><strong>Lead ID:</strong> #{submissionResult.data.lead.id} ({submissionResult.data.lead.name})</div>
-                      <div><strong>Stage:</strong> {submissionResult.data.lead.stage} | <strong>Assigned Rep:</strong> {submissionResult.data.lead.assigned_to || 'Unassigned'}</div>
-                    </div>
-                  )}
-                  <a
-                    href={`/leads/${submissionResult.data.lead_id || submissionResult.data.lead?.id}`}
-                    className="btn btn-sm btn-primary"
-                    style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                  >
-                    <ExternalLink size={12} />
-                    View Lead in CRM
-                  </a>
                 </div>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#991B1B', fontSize: '0.85rem' }}>

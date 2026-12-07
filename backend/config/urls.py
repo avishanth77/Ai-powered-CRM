@@ -21,11 +21,10 @@ from accounts.views import (
     ChangePasswordView,
     ForgotPasswordView,
     ResetPasswordView,
-    BootstrapAdminView,
 )
 from accounts.views_targets import StaffTargetViewSet
 
-from leads.views import LeadStageViewSet, StageTaskRuleViewSet
+from leads.views import PipelineViewSet, LeadStageViewSet, StageTaskRuleViewSet
 from leads.views_email import EmailTestView
 from followups.views_calendar import CalendarEventsView
 from leads.views_comments import InternalCommentDetailView, MentionSuggestionsView
@@ -37,6 +36,10 @@ user_router.register(r'', UserViewSet, basename='system-users')
 # Top-level API router for Staff Targets
 target_router = DefaultRouter()
 target_router.register(r'', StaffTargetViewSet, basename='staff-targets')
+
+# Top-level API router for Pipelines
+pipeline_router = DefaultRouter()
+pipeline_router.register(r'', PipelineViewSet, basename='pipelines')
 
 # Top-level API router for Lead Stages
 stage_router = DefaultRouter()
@@ -57,7 +60,6 @@ urlpatterns = [
     path('api/auth/change-password/', ChangePasswordView.as_view(), name='auth-change-password'),
     path('api/auth/forgot-password/', ForgotPasswordView.as_view(), name='auth-forgot-password'),
     path('api/auth/reset-password/', ResetPasswordView.as_view(), name='auth-reset-password'),
-    path('api/auth/bootstrap-admin/', BootstrapAdminView.as_view(), name='auth-bootstrap-admin'),
 
     # Mention Suggestions & Comments
     path('api/users/mention-suggestions/', MentionSuggestionsView.as_view(), name='mention-suggestions'),
@@ -69,7 +71,8 @@ urlpatterns = [
     # Staff Targets Management (Daily & Monthly Targets)
     path('api/targets/', include(target_router.urls)),
 
-    # Dynamic Lead Stages
+    # Dynamic Pipelines & Lead Stages
+    path('api/pipelines/', include(pipeline_router.urls)),
     path('api/lead-stages/', include(stage_router.urls)),
     path('api/stage-task-rules/', include(task_rule_router.urls)),
 
@@ -77,6 +80,8 @@ urlpatterns = [
     path('api/leads/', include('leads.urls')),
     path('api/leads/', include('icp.lead_urls')),
     path('api/leads/', include('pld.lead_urls')),
+    path('api/files/', include('leads.urls_files')),
+    path('api/contacts/', include('contacts.urls')),
     path('api/customers/', include('customers.urls')),
     path('api/products/', include('products.urls')),
     path('api/follow-ups/', include('followups.urls')),
@@ -89,16 +94,13 @@ urlpatterns = [
     path('api/', include('ai.urls')),
     path('api/telegram/', include('telegram_bot.urls')),
     path('api/chat/', include('chat.urls')),
-
-    # Email Testing Endpoint
-    path('api/email/test/', EmailTestView.as_view(), name='email-test'),
-
-    # API Documentation (Swagger UI & OpenAPI Schema)
-    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
-    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
-    path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
 ]
 
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    urlpatterns += [
+        path('api/email/test/', EmailTestView.as_view(), name='email-test'),
+        path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+        path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+        path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+    ]
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

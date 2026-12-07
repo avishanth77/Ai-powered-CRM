@@ -2,6 +2,7 @@ from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
 import logging
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +48,12 @@ def custom_exception_handler(exc, context):
         response.data = custom_data
         return response
 
-    logger.error("Unhandled Exception: %s", exc, exc_info=True)
+    request = context.get('request') if isinstance(context, dict) else None
+    request_id = getattr(request, 'request_id', None) or uuid.uuid4().hex[:12]
+    logger.error("Unhandled Exception [request_id=%s]: %s", request_id, exc, exc_info=True)
     return Response({
         'success': False,
         'message': 'An internal server error occurred.',
-        'errors': {'server': [str(exc)]}
+        'request_id': request_id,
+        'errors': {'server': [f'Internal server error. Reference ID: {request_id}']}
     }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -74,6 +74,20 @@ class BaseAIProvider(ABC):
         pass
 
 
+def redact_sensitive_data(text: str) -> str:
+    """Masks emails, phone numbers, and keys from logged text."""
+    if not text:
+        return ''
+    # 1. API keys & secrets first
+    redacted = re.sub(r'AIza[0-9A-Za-z-_]{30,}', '[REDACTED_KEY]', text)
+    redacted = re.sub(r'(api_key|token|password|secret)[\'"]?\s*[:=]\s*[\'"]?([^\s,}\'"]+)', r'\1=[REDACTED]', redacted, flags=re.IGNORECASE)
+    # 2. Emails
+    redacted = re.sub(r'[\w\.-]+@[\w\.-]+\.\w+', '[REDACTED_EMAIL]', redacted)
+    # 3. Phone numbers (with word boundaries)
+    redacted = re.sub(r'\b(?:\+?\d{1,3}[- ]?)?\(?\d{3}\)?[- ]?\d{3}[- ]?\d{4}\b|\b\+?\d{10,14}\b', '[REDACTED_PHONE]', redacted)
+    return redacted
+
+
 def _clean_json_response(text: str) -> Dict[str, Any]:
     """
     Extracts and parses JSON from model responses, cleanly handling markdown code blocks.
@@ -90,12 +104,12 @@ def _clean_json_response(text: str) -> Dict[str, Any]:
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError as err:
-        logger.error(f"Failed to decode JSON from AI response: {cleaned[:300]}")
+        logger.error("Failed to decode JSON from AI response (length=%d, preview=%s)", len(cleaned), redact_sensitive_data(cleaned[:150]))
         # Attempt regex fallback to find innermost or outermost JSON object
         match = re.search(r'\{.*\}', cleaned, re.DOTALL)
         if match:
             return json.loads(match.group(0))
-        raise AIProviderServiceError(f"Model returned invalid JSON: {err}") from err
+        raise AIProviderServiceError("Model returned invalid JSON format.") from err
 
 
 class GeminiProvider(BaseAIProvider):
@@ -115,27 +129,8 @@ class GeminiProvider(BaseAIProvider):
         Dynamically resolves the Gemini API key from:
         1. Passed in explicit key
         2. Django settings (settings.GEMINI_API_KEY)
-        3. os.environ ('GEMINI_API_KEY' or 'GOOGLE_API_KEY')
-        4. Fresh reload from backend/.env (ensures keys saved while dev server is running take effect immediately)
         """
         key = (self.api_key or getattr(settings, 'GEMINI_API_KEY', '') or '').strip()
-        if not key:
-            key = (os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY') or '').strip()
-
-        # If still empty, dynamically reload backend/.env in case user saved .env while runserver was active
-        if not key:
-            try:
-                from dotenv import load_dotenv
-                from pathlib import Path
-                base_dir = getattr(settings, 'BASE_DIR', None)
-                if not base_dir:
-                    base_dir = Path(__file__).resolve().parent.parent.parent
-                env_path = Path(base_dir) / '.env'
-                if env_path.exists():
-                    load_dotenv(env_path, override=True)
-                    key = (os.getenv('GEMINI_API_KEY') or os.getenv('GOOGLE_API_KEY') or '').strip()
-            except Exception as e:
-                logger.debug(f"Dynamic .env reload failed: {e}")
 
         # Strip accidental surrounding quotes or whitespace
         if key and len(key) >= 2:

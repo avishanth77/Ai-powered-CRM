@@ -9,6 +9,8 @@ from django.utils import timezone
 from django.db.models import Sum, Count, Q
 from leads.models import Lead, LeadStage
 from followups.models import FollowUp
+from followups.permissions import scope_followups
+from leads.permissions import scope_leads
 from activity.models import ActivityLog
 from customers.models import Customer
 
@@ -27,20 +29,12 @@ class CRMTools:
     @staticmethod
     def get_scoped_leads_qs(user):
         qs = Lead.objects.select_related('stage', 'assigned_to', 'created_by').all()
-        if not user.is_authenticated:
-            return qs.none()
-        if CRMTools._is_privileged(user):
-            return qs
-        return qs.filter(Q(assigned_to=user) | Q(created_by=user))
+        return scope_leads(qs, user)
 
     @staticmethod
     def get_scoped_followups_qs(user):
-        qs = FollowUp.objects.select_related('lead', 'assigned_to').all()
-        if not user.is_authenticated:
-            return qs.none()
-        if CRMTools._is_privileged(user):
-            return qs
-        return qs.filter(Q(assigned_to=user) | Q(lead__assigned_to=user) | Q(lead__created_by=user))
+        qs = FollowUp.objects.select_related('lead', 'assigned_to')
+        return scope_followups(qs, user)
 
     @staticmethod
     def get_my_leads(user, limit: int = 10) -> List[Dict[str, Any]]:
