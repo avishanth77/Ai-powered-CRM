@@ -88,6 +88,18 @@ class FileCenterApiTests(TestCase):
         self.assertEqual(dl_res.status_code, status.HTTP_200_OK)
         self.assertEqual(dl_res['X-Content-Type-Options'], 'nosniff')
 
+        # Preview PDF and image inline without attachment disposition
+        pdf_preview = self.client.get(f'/api/files/{file_id}/preview/')
+        self.assertEqual(pdf_preview.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_preview['Content-Type'], 'application/pdf')
+        self.assertIn('inline', pdf_preview.get('Content-Disposition', ''))
+        self.assertEqual(pdf_preview['X-Content-Type-Options'], 'nosniff')
+
+        img_id = res2.data['id']
+        img_preview = self.client.get(f'/api/files/{img_id}/preview/')
+        self.assertEqual(img_preview.status_code, status.HTTP_200_OK)
+        self.assertEqual(img_preview['Content-Type'], 'image/png')
+
         # Executive 2 cannot access or download Executive 1's lead files
         self.client.force_authenticate(user=self.exec2)
         list_exec2 = self.client.get('/api/files/')

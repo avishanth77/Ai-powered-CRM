@@ -38,4 +38,14 @@ export const fileApi = {
     link.remove();
     window.URL.revokeObjectURL(url);
   },
+
+  previewFile: async (id) => {
+    const response = await api.get(`/api/files/${id}/preview/`, {
+      responseType: 'blob',
+    });
+    return {
+      blob: response.data,
+      contentType: response.headers['content-type'] || response.data.type || '',
+    };
+  },
 };

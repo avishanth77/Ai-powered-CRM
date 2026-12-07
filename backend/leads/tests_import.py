@@ -143,3 +143,11 @@ class LeadImportTest(TestCase):
         note_text = notes[0].note_text
         self.assertIn('Looking for multi-warehouse CRM', note_text)
         self.assertIn('Designation: Supply Chain VP', note_text)
+
+        # Check that imported lead also appears in Contacts
+        from contacts.models import Contact
+        contact = Contact.objects.get(lead=priya)
+        self.assertEqual(contact.name, 'Priya Patel')
+        self.assertEqual(contact.phone, '+918888777766')
+        self.assertEqual(contact.company_name, 'Patel Logistics')
+        self.assertIn('Looking for multi-warehouse CRM', contact.lead_info)

@@ -147,6 +147,19 @@ class LeadFileFilter(django_filters.FilterSet):
         return queryset
 
 
+SAFE_PREVIEW_MIME_TYPES = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
+    '.pdf': 'application/pdf',
+    '.txt': 'text/plain; charset=utf-8',
+    '.csv': 'text/plain; charset=utf-8',
+}
+
+
 class LeadFileViewSet(viewsets.ModelViewSet):
     """
     File Center API for attaching, filtering, and downloading files linked to Leads
@@ -214,6 +227,35 @@ class LeadFileViewSet(viewsets.ModelViewSet):
             as_attachment=True,
             filename=filename,
             content_type='application/octet-stream',
+        )
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    @action(detail=True, methods=['get'])
+    def preview(self, request, pk=None):
+        instance = self.get_object()
+        if not instance.file:
+            raise Http404
+
+        filename = instance.original_filename or PurePath(instance.file.name).name
+        ext = PurePath(filename).suffix.lower()
+        preview_mime = SAFE_PREVIEW_MIME_TYPES.get(ext)
+        if not preview_mime:
+            return Response(
+                {'success': False, 'message': f'Inline preview is not supported for {ext or "this"} files.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            file_handle = instance.file.open('rb')
+        except FileNotFoundError as error:
+            raise Http404 from error
+
+        response = FileResponse(
+            file_handle,
+            as_attachment=False,
+            filename=filename,
+            content_type=preview_mime,
         )
         response['X-Content-Type-Options'] = 'nosniff'
         return response

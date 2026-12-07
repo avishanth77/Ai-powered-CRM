@@ -15,6 +15,7 @@ import {
   FolderOpen,
   Upload,
   Download,
+  Eye,
   Trash2,
   Edit,
   FileText,
@@ -110,9 +111,36 @@ export const FileCenter = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Preview Modal state
+  const [previewItem, setPreviewItem] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [previewText, setPreviewText] = useState(null);
+  const [previewMime, setPreviewMime] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+
   const dialogRef = useDialogA11y(uploadOpen, () => {
     if (!saving) setUploadOpen(false);
   });
+
+  const closePreview = useCallback(() => {
+    setPreviewUrl((prev) => {
+      if (prev) window.URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPreviewItem(null);
+    setPreviewText(null);
+    setPreviewMime('');
+    setPreviewError('');
+  }, []);
+
+  const previewDialogRef = useDialogA11y(Boolean(previewItem), closePreview);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
     leadApi
@@ -244,6 +272,38 @@ export const FileCenter = () => {
       await fileApi.downloadFile(item.id, item.original_filename || item.title);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to download file'), 'error');
+    }
+  };
+
+  const handleOpenPreview = async (item) => {
+    setPreviewUrl((prev) => {
+      if (prev) window.URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPreviewItem(item);
+    setPreviewText(null);
+    setPreviewMime('');
+    setPreviewError('');
+    setPreviewLoading(true);
+    try {
+      const { blob, contentType } = await fileApi.previewFile(item.id);
+      const mime = (contentType || '').split(';')[0].trim().toLowerCase();
+      setPreviewMime(mime);
+      if (mime.startsWith('text/')) {
+        const text = await blob.text();
+        setPreviewText(text);
+      } else {
+        const url = window.URL.createObjectURL(blob);
+        setPreviewUrl(url);
+      }
+    } catch (err) {
+      setPreviewError(
+        err?.response?.status === 400
+          ? 'In-browser preview is available for images, PDFs, TXT, and CSV files. Please download this file to view it.'
+          : extractErrorMessage(err, 'Could not load file preview.')
+      );
+    } finally {
+      setPreviewLoading(false);
     }
   };
 
@@ -588,6 +648,16 @@ export const FileCenter = () => {
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', justifyContent: 'flex-end' }}>
                       <button
                         type="button"
+                        className="btn btn-secondary btn-xs"
+                        onClick={() => handleOpenPreview(item)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                        title="View file without downloading"
+                      >
+                        <Eye size={13} />
+                        <span>View</span>
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-primary btn-xs"
                         onClick={() => handleDownload(item)}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
@@ -738,6 +808,94 @@ export const FileCenter = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Preview File Modal */}
+      {previewItem && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePreview();
+          }}
+        >
+          <div className="modal-container modal-container-lg" role="dialog" aria-modal="true" ref={previewDialogRef}>
+            <div className="modal-header">
+              <div className="modal-title-row">
+                {renderFileIcon(previewItem.file_type_group)}
+                <h3>{previewItem.title || previewItem.original_filename}</h3>
+              </div>
+              <button type="button" className="modal-close-btn" onClick={closePreview} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <span className="font-xs text-dim">
+                  {previewItem.original_filename} • {formatFileSize(previewItem.file_size)}
+                </span>
+                <span className="badge badge-primary">{previewItem.category_label || previewItem.category}</span>
+              </div>
+
+              {previewLoading ? (
+                <div style={{ padding: '3rem', textAlign: 'center' }} className="text-dim">
+                  Loading preview...
+                </div>
+              ) : previewError ? (
+                <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center', background: 'var(--bg-surface-elevated)', borderRadius: 'var(--radius-md)' }}>
+                  <p className="font-sm text-dim" style={{ marginBottom: '1rem' }}>{previewError}</p>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => handleDownload(previewItem)}>
+                    <Download size={14} /> Download File
+                  </button>
+                </div>
+              ) : previewMime.startsWith('image/') && previewUrl ? (
+                <div style={{ textAlign: 'center', background: 'var(--bg-surface-elevated)', borderRadius: 'var(--radius-md)', padding: '0.75rem' }}>
+                  <img
+                    src={previewUrl}
+                    alt={previewItem.title || previewItem.original_filename}
+                    style={{ maxWidth: '100%', maxHeight: '65vh', objectFit: 'contain', borderRadius: 'var(--radius-sm)' }}
+                  />
+                </div>
+              ) : previewMime === 'application/pdf' && previewUrl ? (
+                <iframe
+                  src={previewUrl}
+                  title={previewItem.title || previewItem.original_filename}
+                  style={{ width: '100%', height: '68vh', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)' }}
+                />
+              ) : previewText !== null ? (
+                <pre
+                  style={{
+                    maxHeight: '65vh',
+                    overflow: 'auto',
+                    padding: '1rem',
+                    margin: 0,
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '0.825rem',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {previewText}
+                </pre>
+              ) : null}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={closePreview}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleDownload(previewItem)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Download size={14} />
+                <span>Download</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1762,6 +1762,22 @@ class LeadViewSet(viewsets.ModelViewSet):
                         note_text="\n\n".join(note_blocks),
                         user=user if user.is_authenticated else None
                     )
+
+                from contacts.models import Contact
+                Contact.objects.get_or_create(
+                    lead=new_lead,
+                    defaults={
+                        'name': new_lead.name,
+                        'phone': new_lead.phone or '',
+                        'email': new_lead.email or None,
+                        'company_name': new_lead.company_name or '',
+                        'lead_info': "\n\n".join(note_blocks) if note_blocks else (new_lead.customer_requirements or ''),
+                        'source': new_lead.source,
+                        'converted_at': new_lead.created_at,
+                        'assigned_to': new_lead.assigned_to,
+                        'created_by': user if user.is_authenticated else None,
+                    },
+                )
             else:
                 skipped += 1
                 messages = []
