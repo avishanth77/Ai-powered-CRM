@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>entaura.ai — Live Website Chatbot Demo (CRM Webhook)</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121931;
+      --surface-2: #182242;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f8fafc;
+      --text-dim: #94a3b8;
+      --primary: #6366f1;
+      --primary-2: #8b5cf6;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background: radial-gradient(circle at top left, #1b2447 0%, #0b1020 55%);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 1fr 410px;
+    }
+
+    @media (max-width: 1024px) {
+      body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Left: Mock entaura.ai Website */
+    .site-canvas {
+      position: relative;
+      padding: 1.75rem 2.25rem 6rem;
+      display: flex;
+      flex-direction: column;
+      gap: 2.25rem;
+      overflow-x: hidden;
+    }
+
+    .site-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .site-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+
+    .logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35);
+    }
+
+    .site-nav-links {
+      display: flex;
+      gap: 1.25rem;
+      font-size: 0.875rem;
+      color: var(--text-dim);
+    }
+
+    .site-nav-links span {
+      cursor: pointer;
+    }
+
+    .site-nav-links span.active {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .hero {
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      padding-top: 0.75rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      width: fit-content;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      color: #c7d2fe;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.9rem, 3.2vw, 2.75rem);
+      line-height: 1.15;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+
+    .hero p {
+      color: var(--text-dim);
+      font-size: 1rem;
+      line-height: 1.6;
+      max-width: 590px;
+    }
+
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      max-width: 720px;
+    }
+
+    .plan-card {
+      background: rgba(18, 25, 49, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      transition: border-color 0.15s, transform 0.15s;
+      cursor: pointer;
+    }
+
+    .plan-card:hover {
+      border-color: rgba(99, 102, 241, 0.55);
+      transform: translateY(-2px);
+    }
+
+    .plan-card.featured {
+      border-color: rgba(139, 92, 246, 0.6);
+      background: linear-gradient(180deg, rgba(99, 102, 241, 0.14), rgba(18, 25, 49, 0.9));
+    }
+
+    .plan-price {
+      font-size: 1.45rem;
+      font-weight: 800;
+    }
+
+    .plan-desc {
+      font-size: 0.8rem;
+      color: var(--text-dim);
+    }
+
+    /* Floating Real Chatbot Widget */
+    .chat-launcher {
+      position: fixed;
+      bottom: 22px;
+      left: 26px;
+      z-index: 40;
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 0.8rem 1.2rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      box-shadow: 0 12px 30px rgba(99, 102, 241, 0.45);
+    }
+
+    .chatbot-widget {
+      position: fixed;
+      bottom: 22px;
+      right: 432px;
+      width: 380px;
+      max-width: calc(100vw - 24px);
+      height: 575px;
+      max-height: calc(100vh - 44px);
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 18px;
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.48);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 50;
+    }
+
+    @media (max-width: 1024px) {
+      .chatbot-widget {
+        position: static;
+        width: 100%;
+        max-width: 440px;
+        height: 540px;
+        margin-top: 1rem;
+      }
+      .chat-launcher {
+        display: none;
+      }
+    }
+
+    .chatbot-widget.minimized {
+      display: none;
+    }
+
+    .cb-header {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      color: #fff;
+      padding: 0.95rem 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-shrink: 0;
+    }
+
+    .cb-header-left {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .cb-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+    }
+
+    .cb-status {
+      font-size: 0.72rem;
+      opacity: 0.9;
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .online-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #34d399;
+      display: inline-block;
+    }
+
+    .cb-header-actions {
+      display: flex;
+      gap: 0.35rem;
+    }
+
+    .cb-icon-btn {
+      background: rgba(255, 255, 255, 0.16);
+      border: none;
+      color: #fff;
+      border-radius: 7px;
+      padding: 0.3rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .cb-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .cb-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .cb-msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 84%;
+    }
+
+    .cb-msg.bot {
+      align-self: flex-start;
+    }
+
+    .cb-msg.visitor {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .cb-bubble {
+      padding: 0.62rem 0.85rem;
+      border-radius: 14px;
+      font-size: 0.86rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    .cb-msg.bot .cb-bubble {
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+      border-bottom-left-radius: 4px;
+    }
+
+    .cb-msg.visitor .cb-bubble {
+      background: #4f46e5;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .cb-time {
+      font-size: 0.68rem;
+      color: #64748b;
+      margin-top: 0.2rem;
+      padding: 0 0.2rem;
+    }
+
+    .cb-lead-card {
+      background: #ffffff;
+      border: 1px solid #c7d2fe;
+      border-radius: 12px;
+      padding: 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.08);
+    }
+
+    .cb-lead-card-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #4338ca;
+    }
+
+    .cb-lead-card input {
+      width: 100%;
+      padding: 0.44rem 0.6rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      color: #0f172a;
+    }
+
+    .cb-lead-card button {
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      padding: 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .cb-quick-replies {
+      padding: 0.45rem 0.85rem;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      gap: 0.4rem;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+
+    .quick-chip {
+      border: 1px solid #c7d2fe;
+      background: #eef2ff;
+      color: #4338ca;
+      border-radius: 999px;
+      padding: 0.3rem 0.65rem;
+      font-size: 0.74rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .quick-chip:hover {
+      background: #e0e7ff;
+    }
+
+    .cb-input-bar {
+      padding: 0.7rem 0.85rem;
+      background: #ffffff;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .cb-input-bar input {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 0.55rem 0.9rem;
+      font-size: 0.85rem;
+      outline: none;
+      color: #0f172a;
+    }
+
+    .cb-input-bar input:focus {
+      border-color: #4f46e5;
+    }
+
+    .cb-send-btn {
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 0.55rem 0.95rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .typing-dots {
+      display: inline-flex;
+      gap: 4px;
+      padding: 0.25rem 0.2rem;
+    }
+
+    .typing-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #94a3b8;
+      animation: bounce 1.1s infinite ease-in-out;
+    }
+
+    .typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.5; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    /* Right: CRM Webhook Inspector Sidebar */
+    .inspector {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      overflow-y: auto;
+    }
+
+    @media (max-width: 1024px) {
+      .inspector {
+        height: auto;
+        position: static;
+        border-left: none;
+        border-top: 1px solid var(--border);
+      }
+    }
+
+    .insp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .insp-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .insp-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .insp-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-dim);
+      margin-bottom: 0.22rem;
+      display: block;
+    }
+
+    .insp-input {
+      width: 100%;
+      background: #0b1020;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.46rem 0.65rem;
+      font-size: 0.8rem;
+    }
+
+    .insp-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+
+    .insp-row {
+      display: flex;
+      gap: 0.45rem;
+      align-items: center;
+    }
+
+    .btn-insp {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 0.48rem 0.75rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-insp:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .btn-sync {
+      width: 100%;
+      border: none;
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+      color: #fff;
+      border-radius: 8px;
+      padding: 0.62rem 0.9rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-sync:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .badge.ok {
+      background: rgba(16, 185, 129, 0.18);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .badge.err {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+
+    .crm-open-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--success);
+      color: #06281e;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 7px;
+      margin-top: 0.35rem;
+    }
+
+    pre.code-box {
+      background: #070b16;
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      border-radius: 8px;
+      padding: 0.7rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      max-height: 210px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82em;
+    }
+  </style>
+</head>
+<body>
+  <!-- Left: Simulated entaura.ai Website + Floating AI Chatbot -->
+  <main class="site-canvas">
+    <nav class="site-nav">
+      <div class="site-logo">
+        <div class="logo-mark">✨</div>
+        <span>entaura.ai</span>
+      </div>
+      <div class="site-nav-links">
+        <span onclick="setPage('https://entaura.ai/')">Product</span>
+        <span class="active" onclick="setPage('https://entaura.ai/pricing')">Pricing</span>
+        <span onclick="setPage('https://entaura.ai/enterprise')">Enterprise</span>
+        <span onclick="setPage('https://entaura.ai/docs')">API &amp; Webhooks</span>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <span class="pill">● Live Website Simulator → Texol CRM</span>
+      <h1>AI Revenue Agents Built for High-Velocity Teams</h1>
+      <p>
+        Chat with the <strong>entaura.ai</strong> assistant widget on the bottom-right just like a real website visitor.
+        Share your contact details in chat or click <strong>Sync Chat to CRM</strong> to send the live transcript, AI summary, and detected intent to your CRM webhook.
+      </p>
+    </section>
+
+    <section class="pricing-grid">
+      <div class="plan-card" onclick="askFromSite('Tell me about the Starter plan pricing for a small team.')">
+        <div style="font-size:0.8rem; color:#94a3b8; font-weight:600;">Starter</div>
+        <div class="plan-price">$49<span style="font-size:0.8rem; font-weight:500; color:#94a3b8;">/mo</span></div>
+        <div class="plan-desc">Up to 5 reps, AI chat widget &amp; email handoff. Click to ask bot →</div>
+      </div>
+
+      <div class="plan-card featured" onclick="askFromSite('We have 25 sales reps and need Enterprise pricing plus CRM webhooks.')">
+        <div style="font-size:0.8rem; color:#c4b5fd; font-weight:600;">Enterprise</div>
+        <div class="plan-price">Custom</div>
+        <div class="plan-desc">Unlimited seats, custom pipelines, SLA &amp; CRM webhooks. Click to ask bot →</div>
+      </div>
+
+      <div class="plan-card" onclick="askFromSite('Can we schedule a live demo this week?')">
+        <div style="font-size:0.8rem; color:#94a3b8; font-weight:600;">Live Demo</div>
+        <div class="plan-price">15 min</div>
+        <div class="plan-desc">Walkthrough with a solutions architect. Click to ask bot →</div>
+      </div>
+    </section>
+
+    <button class="chat-launcher" id="chat-launcher" onclick="toggleWidget(true)" style="display:none;">
+      <span>💬</span>
+      <span>Chat with entaura.ai</span>
+    </button>
+
+    <!-- Floating Chatbot Widget -->
+    <section class="chatbot-widget" id="chatbot-widget" aria-label="entaura.ai chatbot">
+      <div class="cb-header">
+        <div class="cb-header-left">
+          <div class="cb-avatar">🤖</div>
+          <div>
+            <div style="font-weight:700; font-size:0.95rem;">entaura.ai Assistant</div>
+            <div class="cb-status">
+              <span class="online-dot"></span>
+              <span id="cb-header-sub">Online • Instant AI + Sales Handoff</span>
+            </div>
+          </div>
+        </div>
+        <div class="cb-header-actions">
+          <button type="button" class="cb-icon-btn" onclick="startNewChat()" title="Start fresh conversation">New</button>
+          <button type="button" class="cb-icon-btn" onclick="toggleWidget(false)" title="Minimize chat">—</button>
+        </div>
+      </div>
+
+      <div class="cb-messages" id="cb-messages"></div>
+
+      <div class="cb-quick-replies">
+        <button type="button" class="quick-chip" onclick="sendVisitorText('We have 25 sales reps. What is Enterprise pricing?')">Enterprise pricing</button>
+        <button type="button" class="quick-chip" onclick="sendVisitorText('Does this sync transcripts via CRM webhooks?')">CRM webhooks</button>
+        <button type="button" class="quick-chip" onclick="sendVisitorText('Can we book a live demo tomorrow?')">Book a demo</button>
+        <button type="button" class="quick-chip" onclick="showContactCardInChat()">Share my contact info</button>
+      </div>
+
+      <form class="cb-input-bar" onsubmit="handleChatSubmit(event)">
+        <input type="text" id="cb-input" placeholder="Ask entaura.ai anything..." autocomplete="off" />
+        <button type="submit" class="cb-send-btn">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Right: CRM Webhook Config & Live Sync Inspector -->
+  <aside class="inspector">
+    <div class="insp-header">
+      <div>
+        <div class="insp-title">CRM Webhook Connection</div>
+        <div style="font-size:0.74rem; color:var(--text-dim);">Live bridge to <code>/api/leads/chatbot-webhook/</code></div>
+      </div>
+      <span class="badge ok" id="sync-status-badge" style="display:none;">Synced</span>
+    </div>
+
+    <div class="insp-card">
+      <div>
+        <label class="insp-label" for="webhook_secret">Per-Product Secret Key (<code>X-Webhook-Secret</code>)</label>
+        <input
+          type="text"
+          id="webhook_secret"
+          class="insp-input"
+          placeholder="Paste ent_whsec_... from Products Manager"
+          oninput="saveSettings()"
+        />
+      </div>
+
+      <div>
+        <label class="insp-label" for="endpoint_url">Webhook URL</label>
+        <input
+          type="url"
+          id="endpoint_url"
+          class="insp-input"
+          value="http://127.0.0.1:8000/api/leads/chatbot-webhook/"
+          oninput="saveSettings(); updatePreview();"
+        />
+      </div>
+
+      <div class="insp-row">
+        <div style="flex:1;">
+          <label class="insp-label" for="crm_url">CRM UI URL</label>
+          <input
+            type="url"
+            id="crm_url"
+            class="insp-input"
+            value="http://localhost:5174"
+            oninput="saveSettings()"
+          />
+        </div>
+        <div style="flex:1;">
+          <label class="insp-label" for="session_id">Session ID</label>
+          <input type="text" id="session_id" class="insp-input" readonly />
+        </div>
+      </div>
+
+      <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.78rem; color:var(--text-dim); cursor:pointer;">
+        <input type="checkbox" id="auto_sync" checked />
+        <span>Auto-sync to CRM after contact capture &amp; follow-ups</span>
+      </label>
+
+      <button type="button" id="sync-btn" class="btn-sync" onclick="syncToCRM()">
+        Sync Chat to CRM Now
+      </button>
+    </div>
+
+    <div class="insp-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.8rem; font-weight:700;">Last CRM Response</span>
+        <span id="resp-timing" style="font-size:0.72rem; color:var(--text-dim);"></span>
+      </div>
+      <div id="resp-panel" style="font-size:0.78rem; color:var(--text-dim);">
+        Chat with the bot and share contact info (or click <strong>Sync Chat to CRM Now</strong>) to test.
+      </div>
+    </div>
+
+    <div class="insp-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.8rem; font-weight:700;">Live Webhook Payload</span>
+        <button type="button" class="btn-insp" onclick="copyCurl()">Copy cURL</button>
+      </div>
+      <pre id="payload-preview" class="code-box"></pre>
+    </div>
+  </aside>
+
+  <script>
+    const STORAGE_KEY = "entaura_demo_webhook_cfg_v1";
+
+    let state = {
+      sessionId: "",
+      pageUrl: "https://entaura.ai/pricing",
+      source: "entaura.ai",
+      visitor: { name: "", email: "", phone: "", company: "" },
+      detectedIntent: "Product Exploration",
+      aiSummary: "Visitor opened the entaura.ai chat assistant on the pricing page.",
+      startedAt: new Date().toISOString(),
+      messages: [],
+      contactCardOpen: false,
+      contactCaptured: false,
+      syncedOnce: false
+    };
+
+    function newSessionId() {
+      return `ent_sess_${Date.now().toString().slice(-6)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (saved.secret) document.getElementById("webhook_secret").value = saved.secret;
+        if (saved.endpoint) document.getElementById("endpoint_url").value = saved.endpoint;
+        if (saved.crmUrl) document.getElementById("crm_url").value = saved.crmUrl;
+      } catch {}
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          secret: document.getElementById("webhook_secret").value.trim(),
+          endpoint: document.getElementById("endpoint_url").value.trim(),
+          crmUrl: document.getElementById("crm_url").value.trim()
+        }));
+      } catch {}
+    }
+
+    function toggleWidget(open) {
+      document.getElementById("chatbot-widget").classList.toggle("minimized", !open);
+      document.getElementById("chat-launcher").style.display = open ? "none" : "flex";
+    }
+
+    function setPage(url) {
+      state.pageUrl = url;
+      document.querySelectorAll(".site-nav-links span").forEach((el) => {
+        el.classList.toggle("active", url.includes(el.textContent.toLowerCase().split(" ")[0]));
+      });
+      updatePreview();
+    }
+
+    function startNewChat() {
+      state = {
+        sessionId: newSessionId(),
+        pageUrl: state.pageUrl,
+        source: "entaura.ai",
+        visitor: { name: "", email: "", phone: "", company: "" },
+        detectedIntent: "Product Exploration",
+        aiSummary: "Visitor started a new conversation with entaura.ai.",
+        startedAt: new Date().toISOString(),
+        messages: [
+          {
+            role: "bot",
+            text: "Hi there! I'm the entaura.ai assistant. Are you exploring pricing, Enterprise features, or a live demo?",
+            timestamp: new Date().toISOString()
+          }
+        ],
+        contactCardOpen: true,
+        contactCaptured: false,
+        syncedOnce: false
+      };
+      document.getElementById("session_id").value = state.sessionId;
+      document.getElementById("sync-status-badge").style.display = "none";
+      document.getElementById("resp-panel").innerHTML = "New chat session ready. Share contact details or send a message.";
+      renderMessages();
+      updatePreview();
+    }
+
+    function askFromSite(text) {
+      toggleWidget(true);
+      sendVisitorText(text);
+    }
+
+    function showContactCardInChat() {
+      state.contactCardOpen = true;
+      renderMessages(true);
+    }
+
+    function handleChatSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById("cb-input");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      sendVisitorText(text);
+    }
+
+    function sendVisitorText(text) {
+      state.messages.push({
+        role: "visitor",
+        text,
+        timestamp: new Date().toISOString()
+      });
+      updateAnalysisFromText(text);
+      renderMessages(true);
+      updatePreview();
+
+      showTypingIndicator();
+      setTimeout(() => {
+        const reply = generateBotReply(text);
+        state.messages.push({
+          role: "bot",
+          text: reply,
+          timestamp: new Date().toISOString()
+        });
+        if (!state.contactCaptured && state.messages.length >= 3) {
+          state.contactCardOpen = true;
+        }
+        renderMessages(true);
+        updatePreview();
+
+        if (document.getElementById("auto_sync").checked && (state.contactCaptured || state.syncedOnce)) {
+          syncToCRM();
+        }
+      }, 550);
+    }
+
+    function updateAnalysisFromText(text) {
+      const lower = text.toLowerCase();
+      if (lower.includes("enterprise") || lower.includes("25") || lower.includes("pricing") || lower.includes("plan")) {
+        state.detectedIntent = "Pricing & Enterprise Plan";
+      } else if (lower.includes("demo") || lower.includes("schedule") || lower.includes("call")) {
+        state.detectedIntent = "Live Demo Request";
+      } else if (lower.includes("webhook") || lower.includes("crm") || lower.includes("api")) {
+        state.detectedIntent = "CRM & API Integration";
+      }
+
+      const emailMatch = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+      if (emailMatch && !state.visitor.email) state.visitor.email = emailMatch[0];
+      const phoneMatch = text.match(/(\+?\d[\d\s-]{7,}\d)/);
+      if (phoneMatch && !state.visitor.phone) state.visitor.phone = phoneMatch[0].trim();
+
+      const visitorMsgs = state.messages.filter((m) => m.role === "visitor").map((m) => m.text);
+      const who = state.visitor.name ? `${state.visitor.name}${state.visitor.company ? ` (${state.visitor.company})` : ""}` : "Website visitor";
+      state.aiSummary = `${who} asked about ${state.detectedIntent.toLowerCase()}: "${visitorMsgs.slice(-2).join(" | ")}"`;
+    }
+
+    function generateBotReply(userText) {
+      const lower = userText.toLowerCase();
+      if (lower.includes("enterprise") || lower.includes("25") || lower.includes("pricing")) {
+        return "Our Enterprise plan supports 25+ seats with custom CRM pipelines, dedicated onboarding, and signed webhook sync. Share your details below so our team can send a tailored quote!";
+      }
+      if (lower.includes("webhook") || lower.includes("crm") || lower.includes("api")) {
+        return "Yes! entaura.ai pushes visitor contact details, AI summaries, and full transcripts directly into your CRM via authenticated X-Webhook-Secret webhooks.";
+      }
+      if (lower.includes("demo") || lower.includes("schedule") || lower.includes("tomorrow")) {
+        return "We'd love to walk you through a 15-minute live demo! Drop your name, email, and phone below and an account executive will confirm a slot.";
+      }
+      if (lower.includes("@") || /\d{7,}/.test(lower)) {
+        return "Thanks! I've noted your contact details and will sync this conversation straight to our sales team.";
+      }
+      return "Got it! Would you like pricing details, a CRM webhook walkthrough, or a quick live demo with our sales team?";
+    }
+
+    function submitContactCard(event) {
+      event.preventDefault();
+      state.visitor.name = document.getElementById("card_name").value.trim();
+      state.visitor.email = document.getElementById("card_email").value.trim();
+      state.visitor.phone = document.getElementById("card_phone").value.trim();
+      state.visitor.company = document.getElementById("card_company").value.trim();
+      state.contactCaptured = true;
+      state.contactCardOpen = false;
+
+      const who = state.visitor.name || state.visitor.email || state.visitor.phone || "Visitor";
+      state.messages.push({
+        role: "visitor",
+        text: `Contact shared — ${who}${state.visitor.company ? ` at ${state.visitor.company}` : ""} (${state.visitor.email || state.visitor.phone})`,
+        timestamp: new Date().toISOString()
+      });
+      state.messages.push({
+        role: "bot",
+        text: `Thanks ${state.visitor.name || "there"}! Your chat summary and contact details are ready for our sales team.`,
+        timestamp: new Date().toISOString()
+      });
+
+      updateAnalysisFromText(state.messages.map((m) => m.text).join(" "));
+      renderMessages(true);
+      updatePreview();
+
+      if (document.getElementById("auto_sync").checked) {
+        syncToCRM();
+      }
+    }
+
+    function showTypingIndicator() {
+      const box = document.getElementById("cb-messages");
+      const el = document.createElement("div");
+      el.className = "cb-msg bot";
+      el.id = "typing-indicator";
+      el.innerHTML = `<div class="cb-bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderMessages(scrollBottom = false) {
+      const box = document.getElementById("cb-messages");
+      let html = state.messages.map((m) => `
+        <div class="cb-msg ${m.role === "bot" ? "bot" : "visitor"}">
+          <div class="cb-bubble">${escapeHtml(m.text)}</div>
+          <div class="cb-time">${m.role === "bot" ? "entaura.ai" : (state.visitor.name || "You")} • ${new Date(m.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+        </div>
+      `).join("");
+
+      if (state.contactCardOpen) {
+        html += `
+          <form class="cb-lead-card" onsubmit="submitContactCard(event)">
+            <div class="cb-lead-card-title">Connect with Sales (Synced to CRM)</div>
+            <input type="text" id="card_name" placeholder="Full Name *" value="${escapeHtml(state.visitor.name || "Aarav Sharma")}" required />
+            <input type="email" id="card_email" placeholder="Work Email" value="${escapeHtml(state.visitor.email || "aarav.sharma@apextraders.in")}" />
+            <input type="text" id="card_phone" placeholder="Phone / WhatsApp" value="${escapeHtml(state.visitor.phone || "+91 98765 43210")}" />
+            <input type="text" id="card_company" placeholder="Company Name" value="${escapeHtml(state.visitor.company || "Apex Traders")}" />
+            <button type="submit">Continue &amp; Sync to CRM</button>
+          </form>
+        `;
+      }
+
+      box.innerHTML = html;
+      if (scrollBottom) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    function buildPayload() {
+      return {
+        source: state.source,
+        session_id: state.sessionId,
+        page_url: state.pageUrl,
+        visitor: {
+          name: state.visitor.name,
+          email: state.visitor.email,
+          phone: state.visitor.phone,
+          company: state.visitor.company
+        },
+        detected_intent: state.detectedIntent,
+        ai_summary: state.aiSummary,
+        started_at: state.startedAt,
+        ended_at: new Date().toISOString(),
+        messages: state.messages
+      };
+    }
+
+    function updatePreview() {
+      document.getElementById("payload-preview").textContent = JSON.stringify(buildPayload(), null, 2);
+    }
+
+    async function syncToCRM() {
+      const secret = document.getElementById("webhook_secret").value.trim();
+      const endpoint = document.getElementById("endpoint_url").value.trim();
+      const crmUrl = document.getElementById("crm_url").value.trim().replace(/\/$/, "");
+      const respPanel = document.getElementById("resp-panel");
+      const badge = document.getElementById("sync-status-badge");
+      const timing = document.getElementById("resp-timing");
+      const syncBtn = document.getElementById("sync-btn");
+
+      if (!secret) {
+        badge.style.display = "inline-flex";
+        badge.className = "badge err";
+        badge.textContent = "Missing Secret";
+        respPanel.innerHTML = `<span style="color:#fca5a5;">Paste your product's <code>ent_whsec_...</code> key above first.</span>`;
+        return;
+      }
+
+      syncBtn.disabled = true;
+      syncBtn.textContent = "Syncing to CRM...";
+      const start = performance.now();
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-Webhook-Secret": secret
+          },
+          body: JSON.stringify(buildPayload())
+        });
+        const elapsed = Math.round(performance.now() - start);
+        timing.textContent = `HTTP ${res.status} • ${elapsed}ms`;
+        const json = await res.json().catch(() => ({}));
+
+        badge.style.display = "inline-flex";
+        if (res.ok) {
+          state.syncedOnce = true;
+          badge.className = "badge ok";
+          badge.textContent = json.created ? "Created" : "Updated";
+          const s = json.data || {};
+          let openLink = "";
+          if (s.lead) {
+            openLink = `<a class="crm-open-btn" href="${crmUrl}/leads/${s.lead}?tab=website-chat" target="_blank" rel="noopener">Open Lead #${s.lead} Website Chat Tab ↗</a>`;
+          } else if (s.contact) {
+            openLink = `<a class="crm-open-btn" href="${crmUrl}/contacts" target="_blank" rel="noopener">Open Contact #${s.contact} in CRM ↗</a>`;
+          }
+          respPanel.innerHTML = `
+            <div style="color:#34d399; font-weight:600; margin-bottom:0.35rem;">${escapeHtml(json.message || "Synced")}</div>
+            ${openLink}
+            <pre class="code-box" style="margin-top:0.5rem;">${escapeHtml(JSON.stringify(json, null, 2))}</pre>
+          `;
+        } else {
+          badge.className = "badge err";
+          badge.textContent = `Error ${res.status}`;
+          respPanel.innerHTML = `
+            <div style="color:#fca5a5; font-weight:600; margin-bottom:0.35rem;">${escapeHtml(json.message || "Webhook rejected")}</div>
+            <pre class="code-box">${escapeHtml(JSON.stringify(json, null, 2))}</pre>
+          `;
+        }
+      } catch (err) {
+        badge.style.display = "inline-flex";
+        badge.className = "badge err";
+        badge.textContent = "Network Error";
+        respPanel.innerHTML = `<pre class="code-box">${escapeHtml(String(err))}</pre>`;
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = "Sync Chat to CRM Now";
+      }
+    }
+
+    function copyCurl() {
+      const endpoint = document.getElementById("endpoint_url").value.trim();
+      const secret = document.getElementById("webhook_secret").value.trim() || "YOUR_WEBHOOK_SECRET";
+      const curl = `curl -X POST "${endpoint}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Webhook-Secret: ${secret}" \\\n  -d '${JSON.stringify(buildPayload(), null, 2)}'`;
+      navigator.clipboard.writeText(curl);
+    }
+
+    function escapeHtml(str) {
+      if (str == null) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    loadSettings();
+    startNewChat();
+  </script>
+</body>
+</html>

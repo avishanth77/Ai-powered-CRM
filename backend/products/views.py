@@ -49,6 +49,26 @@ class ProductViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    @action(detail=True, methods=['post'], url_path='regenerate-chatbot-secret')
+    def regenerate_chatbot_secret(self, request, pk=None):
+        """
+        Generate or rotate the per-product website chatbot webhook secret key.
+        Admin/Manager only (enforced by IsAdminOrManagerOrReadOnly on POST).
+        """
+        product = self.get_object()
+        raw_secret = product.generate_chatbot_secret(save=True)
+        return Response({
+            'success': True,
+            'message': 'Webhook secret key regenerated. Save it now; it will not be shown in full again.',
+            'data': {
+                'product_id': product.id,
+                'chatbot_secret': raw_secret,
+                'chatbot_secret_preview': product.chatbot_secret_preview,
+                'chatbot_secret_rotated_at': product.chatbot_secret_rotated_at,
+                'chatbot_webhook_path': '/api/leads/chatbot-webhook/',
+            }
+        }, status=status.HTTP_200_OK)
+
     @action(detail=False, methods=['get'])
     def simple(self, request):
         """Lightweight list of active products for dropdowns, selectors, and filters."""

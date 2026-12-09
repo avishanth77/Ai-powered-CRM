@@ -12,6 +12,7 @@ class ContactSerializer(serializers.ModelSerializer):
     assigned_to_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     is_converted = serializers.SerializerMethodField()
+    website_chat_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Contact
@@ -30,6 +31,7 @@ class ContactSerializer(serializers.ModelSerializer):
             'lead_stage_color',
             'lead_status',
             'is_converted',
+            'website_chat_count',
             'converted_at',
             'assigned_to',
             'assigned_to_name',
@@ -42,6 +44,9 @@ class ContactSerializer(serializers.ModelSerializer):
 
     def get_is_converted(self, obj):
         return bool(obj.lead_id)
+
+    def get_website_chat_count(self, obj):
+        return obj.website_chat_sessions.count()
 
     def get_assigned_to_name(self, obj):
         if not obj.assigned_to:

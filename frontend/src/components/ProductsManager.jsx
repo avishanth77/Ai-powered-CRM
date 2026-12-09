@@ -16,12 +16,18 @@ import {
   AlertCircle,
   RefreshCw,
   GitBranch,
+  Bot,
+  Copy,
+  Check,
+  KeyRound,
+  ShieldCheck,
 } from 'lucide-react';
 import { productApi } from '../api/productApi';
 import { leadApi } from '../api/leadApi';
 import ProductPipelineModal from './ProductPipelineModal';
 import { useToast } from '../context/ToastContext';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { API_BASE_URL } from '../utils/constants';
 import { formatCurrency } from '../utils/formatters';
 import { extractErrorMessage } from '../utils/validation';
 
@@ -66,7 +72,28 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
     billing_cycle: 'ANNUAL',
     description: '',
     is_active: true,
+    chatbot_enabled: false,
+    chatbot_unmatched_behavior: 'CREATE_LEAD',
+    chatbot_closed_lead_behavior: 'NEW_LEAD',
+    chatbot_source_name: '',
   });
+  const [revealedSecret, setRevealedSecret] = useState('');
+  const [regeneratingSecret, setRegeneratingSecret] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
+
+  const webhookUrl = `${API_BASE_URL.replace(/\/$/, '')}/api/leads/chatbot-webhook/`;
+
+  const handleCopyText = async (value, fieldKey, label) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(fieldKey);
+      showToast(`${label} copied to clipboard`, 'success');
+      setTimeout(() => setCopiedField((prev) => (prev === fieldKey ? '' : prev)), 2200);
+    } catch {
+      showToast('Clipboard copy failed — please copy manually.', 'warning');
+    }
+  };
 
   const dialogRef = useDialogA11y(isModalOpen, () => {
     if (!submitting) setIsModalOpen(false);
@@ -96,6 +123,8 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
 
   const handleOpenCreate = () => {
     setEditingProduct(null);
+    setRevealedSecret('');
+    setCopiedField('');
     setFormData({
       name: '',
       code: '',
@@ -105,6 +134,10 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
       billing_cycle: 'ANNUAL',
       description: '',
       is_active: true,
+      chatbot_enabled: false,
+      chatbot_unmatched_behavior: 'CREATE_LEAD',
+      chatbot_closed_lead_behavior: 'NEW_LEAD',
+      chatbot_source_name: '',
     });
     setFormError('');
     setIsModalOpen(true);
@@ -112,6 +145,8 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
 
   const handleOpenEdit = (p) => {
     setEditingProduct(p);
+    setRevealedSecret('');
+    setCopiedField('');
     setFormData({
       name: p.name,
       code: p.code,
@@ -121,9 +156,49 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
       billing_cycle: p.billing_cycle || 'ANNUAL',
       description: p.description || '',
       is_active: p.is_active,
+      chatbot_enabled: Boolean(p.chatbot_enabled),
+      chatbot_unmatched_behavior: p.chatbot_unmatched_behavior || 'CREATE_LEAD',
+      chatbot_closed_lead_behavior: p.chatbot_closed_lead_behavior || 'NEW_LEAD',
+      chatbot_source_name: p.chatbot_source_name || '',
     });
     setFormError('');
     setIsModalOpen(true);
+  };
+
+  const handleRegenerateSecret = async () => {
+    if (!editingProduct) return;
+    if (
+      editingProduct.has_chatbot_secret &&
+      !window.confirm(
+        `Regenerate the webhook secret for "${editingProduct.name}"? The previous key will immediately stop working.`
+      )
+    ) {
+      return;
+    }
+    setRegeneratingSecret(true);
+    try {
+      const res = await productApi.regenerateChatbotSecret(editingProduct.id);
+      const data = res?.data || res;
+      if (data?.chatbot_secret) {
+        setRevealedSecret(data.chatbot_secret);
+        setEditingProduct((prev) =>
+          prev
+            ? {
+                ...prev,
+                has_chatbot_secret: true,
+                chatbot_secret_preview: data.chatbot_secret_preview,
+                chatbot_secret_rotated_at: data.chatbot_secret_rotated_at,
+              }
+            : prev
+        );
+        showToast('New webhook secret key generated! Copy it now.', 'success');
+        fetchProducts();
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to regenerate secret key.'), 'error');
+    } finally {
+      setRegeneratingSecret(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -155,17 +230,30 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
         billing_cycle: formData.billing_cycle,
         description: formData.description.trim(),
         is_active: formData.is_active,
+        chatbot_enabled: Boolean(formData.chatbot_enabled),
+        chatbot_unmatched_behavior: formData.chatbot_unmatched_behavior,
+        chatbot_closed_lead_behavior: formData.chatbot_closed_lead_behavior,
+        chatbot_source_name: formData.chatbot_source_name.trim(),
       };
 
+      let savedProduct;
       if (editingProduct) {
-        await productApi.updateProduct(editingProduct.id, payload);
+        savedProduct = await productApi.updateProduct(editingProduct.id, payload);
         showToast(`Product "${payload.name}" updated successfully!`, 'success');
       } else {
-        await productApi.createProduct(payload);
+        savedProduct = await productApi.createProduct(payload);
         showToast(`Product "${payload.name}" created successfully!`, 'success');
       }
-      setIsModalOpen(false);
+
       fetchProducts();
+
+      if (savedProduct?.generated_chatbot_secret) {
+        setEditingProduct(savedProduct);
+        setRevealedSecret(savedProduct.generated_chatbot_secret);
+        showToast('Website Chatbot secret generated — copy it before closing.', 'info');
+      } else {
+        setIsModalOpen(false);
+      }
     } catch (err) {
       const msg = extractErrorMessage(err, 'Failed to save product.');
       setFormError(msg);
@@ -328,6 +416,7 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Standard Unit Price</th>
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Billing</th>
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Pipeline</th>
+                <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Website Chat</th>
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Deals</th>
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Status</th>
                 <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-dim)', textAlign: 'right' }}>Actions</th>
@@ -336,14 +425,14 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="9" style={{ textAlign: 'center', padding: '2.5rem' }}>
+                  <td colSpan="10" style={{ textAlign: 'center', padding: '2.5rem' }}>
                     <Loader2 size={24} className="spinner" style={{ margin: '0 auto' }} />
                     <div className="text-dim font-sm" style={{ marginTop: '0.5rem' }}>Loading catalog...</div>
                   </td>
                 </tr>
               ) : filteredProducts.length === 0 ? (
                 <tr>
-                  <td colSpan="9" style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-dim)' }}>
+                  <td colSpan="10" style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-dim)' }}>
                     <Package size={36} style={{ opacity: 0.3, margin: '0 auto 0.5rem auto', display: 'block' }} />
                     <div style={{ fontWeight: 600 }}>No products found</div>
                     <div className="font-xs">Try adjusting your filters or click "Add Product" to create one.</div>
@@ -400,6 +489,29 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
                           <span>Customize Pipeline</span>
                         </button>
                       )}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => handleOpenEdit(p)}
+                        title="Configure website AI chatbot webhook & secret key"
+                        style={{
+                          fontSize: '0.75rem',
+                          padding: '0.25rem 0.55rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          color: p.chatbot_enabled ? 'var(--success)' : 'var(--text-dim)',
+                          borderColor: p.chatbot_enabled ? 'rgba(16, 185, 129, 0.35)' : undefined,
+                        }}
+                      >
+                        <Bot size={13} />
+                        <span>{p.chatbot_enabled ? 'Connected' : 'Off'}</span>
+                        {p.chatbot_sessions_count > 0 && (
+                          <span className="tab-badge" style={{ marginLeft: '2px' }}>{p.chatbot_sessions_count}</span>
+                        )}
+                      </button>
                     </td>
                     <td style={{ padding: '0.85rem 1rem' }}>
                       <span className="tab-badge" style={{ fontWeight: 600 }}>
@@ -463,7 +575,7 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
             className="modal-container"
             ref={dialogRef}
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '540px', width: '100%' }}
+            style={{ maxWidth: '640px', width: '100%' }}
           >
             <div className="modal-header">
               <div className="modal-title-row">
@@ -501,7 +613,8 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form onSubmit={handleSubmit}>
+              <div className="modal-body" style={{ padding: '1.25rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {formError && (
                 <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--danger)', padding: '0.6rem 0.8rem', borderRadius: 'var(--radius-md)', fontSize: '0.8125rem' }}>
                   {formError}
@@ -604,7 +717,165 @@ export default function ProductsManager({ onConfigurePipeline = null }) {
                 </label>
               </div>
 
-              <div className="modal-actions" style={{ justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.75rem' }}>
+              {/* Website AI Chatbot Integration */}
+              <div
+                style={{
+                  marginTop: '0.25rem',
+                  padding: '0.9rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  border: `1px solid ${formData.chatbot_enabled ? 'rgba(16, 185, 129, 0.35)' : 'var(--border-subtle)'}`,
+                  background: 'var(--bg-surface-elevated)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.75rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Bot size={17} color={formData.chatbot_enabled ? 'var(--success)' : 'var(--primary)'} />
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Website Chatbot Integration</div>
+                      <div className="text-dim font-xs">
+                        Capture website chats (e.g. entaura.ai) directly onto matching or new Leads
+                      </div>
+                    </div>
+                  </div>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.8125rem', fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={formData.chatbot_enabled}
+                      onChange={(e) => setFormData({ ...formData, chatbot_enabled: e.target.checked })}
+                    />
+                    <span>{formData.chatbot_enabled ? 'ON' : 'OFF'}</span>
+                  </label>
+                </div>
+
+                {formData.chatbot_enabled && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border-subtle)' }}>
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>Webhook URL (POST)</label>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={webhookUrl}
+                          readOnly
+                          style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyText(webhookUrl, 'webhook_url', 'Webhook URL')}
+                          title="Copy Webhook URL"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}
+                        >
+                          {copiedField === 'webhook_url' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
+                          <span>{copiedField === 'webhook_url' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <KeyRound size={13} />
+                        <span>Per-Product Secret Key (Header: <code>X-Webhook-Secret</code>)</span>
+                      </label>
+
+                      {revealedSecret ? (
+                        <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: 'var(--radius-sm)', padding: '0.6rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={revealedSecret}
+                              readOnly
+                              style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleCopyText(revealedSecret, 'secret_key', 'Secret Key')}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}
+                            >
+                              {copiedField === 'secret_key' ? <Check size={14} /> : <Copy size={14} />}
+                              <span>{copiedField === 'secret_key' ? 'Copied' : 'Copy Key'}</span>
+                            </button>
+                          </div>
+                          <span className="font-xs" style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <ShieldCheck size={13} />
+                            Store this key in your website backend env vars. For security, it will not be shown in full again.
+                          </span>
+                        </div>
+                      ) : editingProduct?.has_chatbot_secret ? (
+                        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                          <input
+                            type="text"
+                            className="form-control"
+                            value={editingProduct.chatbot_secret_preview || 'ent_whsec_••••••••'}
+                            readOnly
+                            style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-dim)' }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={handleRegenerateSecret}
+                            disabled={regeneratingSecret}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}
+                          >
+                            {regeneratingSecret ? <Loader2 size={14} className="spinner" /> : <RefreshCw size={14} />}
+                            <span>Regenerate Key</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-dim font-xs" style={{ padding: '0.4rem 0.6rem', borderRadius: 'var(--radius-sm)', border: '1px dashed var(--border-subtle)' }}>
+                          A unique <code>ent_whsec_...</code> secret key will be generated automatically when you save.
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                      <div className="form-group">
+                        <label className="form-label" style={{ fontSize: '0.75rem' }}>Unmatched Visitor Rule</label>
+                        <select
+                          className="form-control"
+                          value={formData.chatbot_unmatched_behavior}
+                          onChange={(e) => setFormData({ ...formData, chatbot_unmatched_behavior: e.target.value })}
+                        >
+                          <option value="CREATE_LEAD">Auto-create Lead (+ Contact)</option>
+                          <option value="CREATE_CONTACT">Create Contact first</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label" style={{ fontSize: '0.75rem' }}>Closed Lead (Won/Lost) Rule</label>
+                        <select
+                          className="form-control"
+                          value={formData.chatbot_closed_lead_behavior}
+                          onChange={(e) => setFormData({ ...formData, chatbot_closed_lead_behavior: e.target.value })}
+                        >
+                          <option value="NEW_LEAD">Open a new Lead</option>
+                          <option value="ATTACH_EXISTING">Attach to existing closed Lead</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" style={{ fontSize: '0.75rem' }}>Lead Source Label (Optional)</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. entaura.ai (defaults to webhook payload source)"
+                        value={formData.chatbot_source_name}
+                        onChange={(e) => setFormData({ ...formData, chatbot_source_name: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              </div>
+
+              <div className="modal-footer">
                 <button
                   type="button"
                   className="btn btn-secondary"

@@ -93,14 +93,15 @@ export const HubSpotHistoryTab = ({ timeline = [], handovers = [] }) => {
                       {hasDiff && (
                         <div
                           style={{
-                            background: 'rgba(0, 0, 0, 0.25)',
+                            background: 'var(--bg-surface-elevated, rgba(0, 0, 0, 0.25))',
                             padding: '0.6rem 0.85rem',
                             borderRadius: 'var(--radius-sm, 6px)',
                             fontSize: '0.75rem',
-                            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.05))',
+                            border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '0.35rem',
+                            wordBreak: 'break-word',
                           }}
                         >
                           {act.old_value && (

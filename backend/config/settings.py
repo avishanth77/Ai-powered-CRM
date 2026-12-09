@@ -194,6 +194,7 @@ from corsheaders.defaults import default_headers
 CORS_ALLOW_HEADERS = list(default_headers) + [
     'bypass-tunnel-reminder',
     'ngrok-skip-browser-warning',
+    'x-webhook-secret',
 ]
 CORS_ALLOW_CREDENTIALS = True
 
@@ -217,6 +218,7 @@ REST_FRAMEWORK = {
         'user': '600/min',
         'ai': '30/min',
         'public_contact': '5/min',
+        'chatbot_webhook': '120/min',
         'login': '10/min',
         'password_reset': '5/min',
     },

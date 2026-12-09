@@ -53,6 +53,12 @@ class ProductSerializer(serializers.ModelSerializer):
     custom_pipeline_name = serializers.SerializerMethodField()
     custom_pipeline_active = serializers.SerializerMethodField()
     custom_pipeline_stages_count = serializers.SerializerMethodField()
+    has_chatbot_secret = serializers.SerializerMethodField()
+    chatbot_secret_preview = serializers.SerializerMethodField()
+    chatbot_secret_rotated_at = serializers.SerializerMethodField()
+    chatbot_webhook_path = serializers.SerializerMethodField()
+    chatbot_sessions_count = serializers.SerializerMethodField()
+    generated_chatbot_secret = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -67,6 +73,16 @@ class ProductSerializer(serializers.ModelSerializer):
             'billing_cycle',
             'billing_cycle_display',
             'is_active',
+            'chatbot_enabled',
+            'chatbot_unmatched_behavior',
+            'chatbot_closed_lead_behavior',
+            'chatbot_source_name',
+            'has_chatbot_secret',
+            'chatbot_secret_preview',
+            'chatbot_secret_rotated_at',
+            'chatbot_webhook_path',
+            'chatbot_sessions_count',
+            'generated_chatbot_secret',
             'created_by',
             'created_by_name',
             'leads_count',
@@ -78,7 +94,60 @@ class ProductSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = ['created_at', 'updated_at', 'created_by']
+        read_only_fields = [
+            'created_at',
+            'updated_at',
+            'created_by',
+            'has_chatbot_secret',
+            'chatbot_secret_preview',
+            'chatbot_secret_rotated_at',
+            'chatbot_webhook_path',
+            'chatbot_sessions_count',
+            'generated_chatbot_secret',
+        ]
+
+    def _is_manager_or_admin(self):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        return getattr(user, 'role', None) in ['ADMIN', 'MANAGER'] or getattr(user, 'is_superuser', False)
+
+    def get_has_chatbot_secret(self, obj):
+        return bool(obj.chatbot_secret_hash)
+
+    def get_chatbot_secret_preview(self, obj):
+        if not self._is_manager_or_admin():
+            return ''
+        return obj.chatbot_secret_preview or ''
+
+    def get_chatbot_secret_rotated_at(self, obj):
+        if not self._is_manager_or_admin():
+            return None
+        return obj.chatbot_secret_rotated_at
+
+    def get_chatbot_webhook_path(self, obj):
+        return '/api/leads/chatbot-webhook/'
+
+    def get_chatbot_sessions_count(self, obj):
+        return obj.website_chat_sessions.count()
+
+    def get_generated_chatbot_secret(self, obj):
+        if not self._is_manager_or_admin():
+            return None
+        return getattr(obj, '_generated_chatbot_secret', None)
+
+    def create(self, validated_data):
+        instance = super().create(validated_data)
+        if instance.chatbot_enabled and not instance.chatbot_secret_hash:
+            instance._generated_chatbot_secret = instance.generate_chatbot_secret(save=True)
+        return instance
+
+    def update(self, instance, validated_data):
+        instance = super().update(instance, validated_data)
+        if instance.chatbot_enabled and not instance.chatbot_secret_hash:
+            instance._generated_chatbot_secret = instance.generate_chatbot_secret(save=True)
+        return instance
 
     def get_leads_count(self, obj):
         return obj.product_leads.count()

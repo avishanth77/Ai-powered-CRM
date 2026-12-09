@@ -47,6 +47,7 @@ from .serializers import (
     CustomPropertyValueSerializer,
     LeadAssignmentConfigSerializer,
     LeadAssignmentRuleSerializer,
+    WebsiteChatSessionSerializer,
 )
 from .permissions import (
     LeadPermission,
@@ -1858,6 +1859,19 @@ class LeadViewSet(viewsets.ModelViewSet):
         ).select_related('performed_by').order_by('-created_at')
 
         serializer = ActivityLogSerializer(activities, many=True)
+        return Response({
+            'success': True,
+            'data': serializer.data
+        })
+
+    @action(detail=True, methods=['get'], url_path='website-chats')
+    def website_chats(self, request, pk=None):
+        """
+        Retrieve website AI chatbot transcripts and summaries attached to this lead.
+        """
+        lead = self.get_object()
+        sessions = lead.website_chat_sessions.select_related('product', 'contact').order_by('-updated_at', '-created_at')
+        serializer = WebsiteChatSessionSerializer(sessions, many=True)
         return Response({
             'success': True,
             'data': serializer.data

@@ -36,6 +36,7 @@ import { HubSpotOverviewTab } from '../components/hubspot/HubSpotOverviewTab';
 import { HubSpotActivitiesTab } from '../components/hubspot/HubSpotActivitiesTab';
 import { HubSpotNotesCollabTab } from '../components/hubspot/HubSpotNotesCollabTab';
 import { HubSpotHistoryTab } from '../components/hubspot/HubSpotHistoryTab';
+import { HubSpotWebsiteChatTab } from '../components/hubspot/HubSpotWebsiteChatTab';
 import { CustomPropertiesModal } from '../components/hubspot/CustomPropertiesModal';
 import '../styles/comments.css';
 import '../styles/hubspot_lead.css';
@@ -85,7 +86,10 @@ export const LeadDetails = () => {
 
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'overview');
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(
+    initialTab === 'history' ? 'activities' : (initialTab || 'overview')
+  );
   const [customPropsModalOpen, setCustomPropsModalOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -96,6 +100,7 @@ export const LeadDetails = () => {
   const [timeline, setTimeline] = useState([]);
   const [followups, setFollowups] = useState([]);
   const [handovers, setHandovers] = useState([]);
+  const [websiteChats, setWebsiteChats] = useState([]);
   const [usersList, setUsersList] = useState([]);
 
   // ICP Qualification state
@@ -300,6 +305,45 @@ export const LeadDetails = () => {
     } catch {}
   }, [id]);
 
+  const fetchWebsiteChats = useCallback(async () => {
+    try {
+      const res = await leadApi.getWebsiteChats(id);
+      const next = asList(res.data ?? res);
+      setWebsiteChats((prev) => {
+        if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+        return next;
+      });
+    } catch {}
+  }, [id]);
+
+  // Live polling for incoming website chatbot messages without full page reload
+  useEffect(() => {
+    const intervalMs = activeTab === 'website-chat' ? 3000 : 10000;
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchWebsiteChats();
+    };
+    const timer = setInterval(poll, intervalMs);
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchWebsiteChats();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [activeTab, fetchWebsiteChats]);
+
+  useEffect(() => {
+    if (activeTab === 'website-chat') {
+      fetchWebsiteChats();
+    }
+  }, [activeTab, fetchWebsiteChats]);
+
 
   useEffect(() => {
     fetchLeadDetails();
@@ -308,11 +352,12 @@ export const LeadDetails = () => {
     fetchFollowups();
     fetchHandovers();
     fetchIcpHistory();
+    fetchWebsiteChats();
 
     if (canAssignLeads || canHandoverLeads) {
       userApi.getUsers().then((res) => setUsersList(asList(res.results ?? res))).catch(() => {});
     }
-  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, canAssignLeads, canHandoverLeads]);
+  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, fetchWebsiteChats, canAssignLeads, canHandoverLeads]);
 
   const handleIcpCompleted = useCallback((qualificationData) => {
     setIcpRefreshToken((prev) => prev + 1);
@@ -816,15 +861,6 @@ export const LeadDetails = () => {
 
         <button
           type="button"
-          className={`hs-tab-btn ${activeTab === 'activities' ? 'active' : ''}`}
-          onClick={() => setActiveTab('activities')}
-        >
-          <span>Activities</span>
-          <span className="hs-tab-pill">{notes.length + followups.length + timeline.length}</span>
-        </button>
-
-        <button
-          type="button"
           className={`hs-tab-btn ${activeTab === 'stage-tasks' ? 'active' : ''}`}
           onClick={() => setActiveTab('stage-tasks')}
         >
@@ -853,20 +889,35 @@ export const LeadDetails = () => {
 
         <button
           type="button"
-          className={`hs-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          <span>Audit History</span>
-          <span className="hs-tab-pill">{timeline.length}</span>
-        </button>
-
-        <button
-          type="button"
           className={`hs-tab-btn ${activeTab === 'icp' ? 'active' : ''}`}
           onClick={() => setActiveTab('icp')}
         >
           <span>ICP Fit</span>
           {icpCount > 0 && <span className="hs-tab-pill">{icpCount}</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`hs-tab-btn ${activeTab === 'website-chat' ? 'active' : ''}`}
+          onClick={() => setActiveTab('website-chat')}
+        >
+          <span>
+            {websiteChats[0]?.source && websiteChats.length === 1
+              ? `${websiteChats[0].source} Chat`
+              : 'Website Chat'}
+          </span>
+          {(websiteChats.length > 0 || lead?.website_chat_count > 0) && (
+            <span className="hs-tab-pill">{websiteChats.length || lead.website_chat_count}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`hs-tab-btn ${activeTab === 'activities' ? 'active' : ''}`}
+          onClick={() => setActiveTab('activities')}
+        >
+          <span>Activities & Audit History</span>
+          <span className="hs-tab-pill">{notes.length + followups.length + timeline.length}</span>
         </button>
 
         {(user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.is_superuser) && (
@@ -903,33 +954,39 @@ export const LeadDetails = () => {
         )}
 
         {activeTab === 'activities' && (
-          <HubSpotActivitiesTab
-            lead={lead}
-            notes={notes}
-            followups={followups}
-            timeline={timeline}
-            onLogCall={() => {
-              setNoteData({ note_type: 'CALL', note_text: '' });
-              setNewNoteModalOpen(true);
-            }}
-            onLogEmail={() => {
-              setNoteData({ note_type: 'EMAIL', note_text: '' });
-              setNewNoteModalOpen(true);
-            }}
-            onLogMeeting={() => {
-              setNoteData({ note_type: 'MEETING', note_text: '' });
-              setNewNoteModalOpen(true);
-            }}
-            onAddNote={() => {
-              setNoteData({ note_type: 'GENERAL', note_text: '' });
-              setNewNoteModalOpen(true);
-            }}
-            onCompleteFollowup={(f) => {
-              setSelectedFollowup(f);
-              setCompletionOutcome(f.outcome || '');
-              setCompleteModalOpen(true);
-            }}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <HubSpotActivitiesTab
+              lead={lead}
+              notes={notes}
+              followups={followups}
+              timeline={timeline}
+              onLogCall={() => {
+                setNoteData({ note_type: 'CALL', note_text: '' });
+                setNewNoteModalOpen(true);
+              }}
+              onLogEmail={() => {
+                setNoteData({ note_type: 'EMAIL', note_text: '' });
+                setNewNoteModalOpen(true);
+              }}
+              onLogMeeting={() => {
+                setNoteData({ note_type: 'MEETING', note_text: '' });
+                setNewNoteModalOpen(true);
+              }}
+              onAddNote={() => {
+                setNoteData({ note_type: 'GENERAL', note_text: '' });
+                setNewNoteModalOpen(true);
+              }}
+              onCompleteFollowup={(f) => {
+                setSelectedFollowup(f);
+                setCompletionOutcome(f.outcome || '');
+                setCompleteModalOpen(true);
+              }}
+            />
+            <HubSpotHistoryTab
+              timeline={timeline}
+              handovers={handovers}
+            />
+          </div>
         )}
 
         {activeTab === 'stage-tasks' && (
@@ -960,13 +1017,6 @@ export const LeadDetails = () => {
           />
         )}
 
-        {activeTab === 'history' && (
-          <HubSpotHistoryTab
-            timeline={timeline}
-            handovers={handovers}
-          />
-        )}
-
         {activeTab === 'icp' && (
           <div className="hs-card" style={{ padding: '1.25rem' }}>
             <div className="icp-lead-panel-header" style={{ marginBottom: '1.5rem' }}>
@@ -988,6 +1038,14 @@ export const LeadDetails = () => {
             </h3>
             <IcpQualificationHistory leadId={lead.id} refreshToken={icpRefreshToken} />
           </div>
+        )}
+
+        {activeTab === 'website-chat' && (
+          <HubSpotWebsiteChatTab
+            sessions={websiteChats}
+            lead={lead}
+            onRefresh={fetchWebsiteChats}
+          />
         )}
       </div>
 

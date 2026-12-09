@@ -1,7 +1,7 @@
 # Master Project Context Memory: Texol CRM Lite (AI-Powered B2B CRM)
 
-> **Document Version**: 2.5 (Consolidated)  
-> **Last Synchronized**: November 2026  
+> **Document Version**: 2.6 (Consolidated)  
+> **Last Synchronized**: December 2026  
 > **Target Environment**: Production (Render + Neon + Vercel) & Local Development (Windows / PowerShell)  
 > **Primary Git Repository**: `https://github.com/avishanth77/Ai-powered-CRM.git`  
 > **Active Tracking Branches**: `main` (Production), `dev-new` (Active Feature Branch)
@@ -16,7 +16,7 @@
 1. **Dynamic Sales Funnel**: Fully configurable stages, win probabilities, funnel stage reasons, and stage-specific custom properties.
 2. **Enforced Progression Gates**: Leads cannot skip stages without fulfilling mandatory stage tasks, Ideal Customer Profile (ICP) validation, and required fields.
 3. **Decoupled Quoting Engine**: Independent Expected Deal Value combined with customizable product line items, quantities, and discounts.
-4. **Omnichannel Communication**: In-app team chat, Telegram bot alerts, automated email OTP password resets via Resend HTTPS API, and public webhooks.
+4. **Omnichannel Communication**: In-app team chat, Telegram bot alerts, automated email OTP password resets via Resend HTTPS API, Website AI Chatbot webhooks (`X-Webhook-Secret`), and public Web-to-Lead forms.
 5. **Zero-Cost Production Ready**: Cloud deployment architecture configured across Render (Django backend), Neon Serverless PostgreSQL, and Vercel (React SPA).
 
 ---
@@ -28,6 +28,7 @@ graph TD
     subgraph Client Tier
         VercelSPA[React 19 + Vite SPA]
         Webhooks[Public Web-to-Lead Forms]
+        ChatbotHooks[Website AI Chatbots]
         Telegram[Telegram Bot Clients]
     end
 
@@ -57,6 +58,7 @@ graph TD
 
     VercelSPA -->|JWT Bearer Tokens| CORS
     Webhooks -->|Public POST /api/leads/web-to-lead/| CORS
+    ChatbotHooks -->|X-Webhook-Secret POST /api/leads/chatbot-webhook/| CORS
     Telegram -->|Webhook POST /api/telegram/| TelegramApp
 
     CORS --> JWTAuth
@@ -152,6 +154,17 @@ Provision separate manager and executive accounts with unique credentials to ver
 - **Location**: `Leads.jsx` & `reports/views.py`.
 - **Cards**: Total Leads, New Prospects, Total Leads Qualified, and High Priority leads, each displaying both **count** and **total monetary value** formatted in regional currency ($).
 
+### G. Website AI Chatbot Integration (Multi-Product & `entaura.ai`)
+- **Per-Product Configuration (`backend/products/models.py`)**:
+  - `chatbot_enabled`, `chatbot_secret_hash` (SHA-256 digest of `ent_whsec_...` tokens), `chatbot_secret_preview`, `chatbot_secret_rotated_at`, `chatbot_unmatched_behavior` (`CREATE_LEAD` vs `CREATE_CONTACT`), `chatbot_closed_lead_behavior` (`NEW_LEAD` vs `ATTACH_EXISTING`), and `chatbot_source_name`.
+  - Key management via `POST /api/products/{id}/regenerate-chatbot-secret/` (Admin/Manager only) and `ProductsManager.jsx`.
+- **Chat Session & Webhook (`backend/leads/models.py`, `backend/leads/views_chatbot.py`)**:
+  - **Model**: `WebsiteChatSession` linked to `Lead` (nullable), `Contact`, and `Product` with uniqueness constraints per `(product, session_id)` / `(source, session_id)` for idempotent full-transcript or incremental updates.
+  - **Endpoint**: `POST /api/leads/chatbot-webhook/` authenticated via `X-Webhook-Secret` header (`401`/`403` on missing, invalid, disabled, or mismatched product).
+  - **Matching & Routing**: Matches existing Leads by normalized phone digits or case-insensitive email; for unmatched visitors, either auto-creates a `Lead` + linked `Contact` routed into that Product's custom `Pipeline` with auto-assignment and stage task automation, or creates an unconverted `Contact` first (`backend/contacts/views.py` links `website_chat_sessions` and product/pipeline upon conversion).
+  - **Lead Transcript Retrieval & UI**: `GET /api/leads/{id}/website-chats/` powers the redesigned split-pane `Website Chat` tab (`HubSpotWebsiteChatTab.jsx` + `frontend/src/styles/website_chat.css`) in `LeadDetails.jsx` (sessions rail with search, collapsible AI brief, transcript copy, and `All`/`Visitor only` filter), the scrollable `ProductsManager.jsx` modal (`.modal-body` + `.modal-footer`), and the `Chat (N)` badge in `Contacts.jsx`.
+  - **Local Testing & Docs**: `demo_chatbot_webhook.html` provides a simulated `entaura.ai` website with a floating AI chatbot widget and real-time webhook inspector (supported in `DEBUG=True` via `x-webhook-secret` in `CORS_ALLOW_HEADERS` and `backend/leads/apps.py`). Full documentation is in `docs/chatbot-webhook-guide.md` and automated tests in `backend/leads/tests_chatbot_webhook.py`.
+
 ---
 
 ## 5. Database Schema & Key Relationships
@@ -172,6 +185,9 @@ erDiagram
     Lead ||--o{ LeadStageTask : "tracked tasks"
     Lead ||--o{ LeadProduct : "attached products"
     Product ||--o{ LeadProduct : "catalog item"
+    Lead ||--o{ WebsiteChatSession : "captures transcripts"
+    Contact ||--o{ WebsiteChatSession : "pre-lead chats"
+    Product ||--o{ WebsiteChatSession : "routes chatbot"
     
     Lead ||--o{ ICPResponse : "qualification answers"
     ICPQuestion ||--o{ ICPResponse : "evaluates"
@@ -188,7 +204,8 @@ frontend/src/
 ├── api/
 │   ├── api.js                   # Axios client with JWT refresh interceptor
 │   ├── authApi.js               # Login, register, profile, OTP reset
-│   ├── leadApi.js               # Leads, stages, custom properties, handovers
+│   ├── leadApi.js               # Leads, stages, custom properties, handovers, website chats
+│   ├── productApi.js            # Products catalog, lead products, chatbot key rotation
 │   ├── chatApi.js               # Peer chat, messaging history, unread counts
 │   └── followupApi.js           # Overdue reminders, follow-ups
 ├── components/
@@ -197,15 +214,20 @@ frontend/src/
 │   ├── StageCustomFieldsManager.jsx # Admin stage custom fields manager
 │   ├── StageTasksManager.jsx    # Admin automated task rules
 │   ├── IcpQuestionsManager.jsx  # Admin ICP qualification question builder
+│   ├── ProductsManager.jsx      # Product catalog, custom pipelines, chatbot webhook config
 │   ├── ProductSelector.jsx      # Product line items with quantity inputs
 │   └── hubspot/
-│       ├── HubSpotOverviewTab.jsx   # Lead Details Overview
-│       ├── StageCustomFieldsCard.jsx# Rep stage fields card
-│       └── IcpOverviewCard.jsx      # Interactive ICP questionnaire card
+│       ├── HubSpotOverviewTab.jsx    # Lead Details Overview
+│       ├── HubSpotWebsiteChatTab.jsx # Split-pane website chatbot sessions & transcript workspace
+│       ├── StageCustomFieldsCard.jsx # Rep stage fields card
+│       └── IcpOverviewCard.jsx       # Interactive ICP questionnaire card
+├── styles/
+│   └── website_chat.css         # Split-pane Website Chat workspace styling (light/dark tokens)
 ├── pages/
 │   ├── Dashboard.jsx            # KPI cards, conversion funnels, recent activity
+│   ├── Contacts.jsx             # Pre-lead contacts, chat capture indicator, conversion
 │   ├── Leads.jsx                # Lead table, monetary summary cards, filters
-│   ├── LeadDetails.jsx          # Tabbed lead hub (Overview, Activities, Tasks)
+│   ├── LeadDetails.jsx          # Tabbed lead hub (Overview, Activities, Tasks, Website Chat)
 │   ├── Pipeline.jsx             # Visual drag-and-drop Kanban board
 │   ├── Settings.jsx             # Lead stages, custom fields, sources, web-to-lead
 │   └── Chat.jsx                 # Real-time internal team messenger
@@ -244,6 +266,7 @@ VITE_API_BASE_URL="https://your-crm-backend.onrender.com"
 
 | Commit Hash | Commit Message Summary |
 | :--- | :--- |
+| **`3646cf7`** | `Merge pull request #1 from avishanth77/dev-new` |
 | **`a1f62d3`** | `fix(leads): declare stage_custom_properties on LeadCreateUpdateSerializer to resolve 500 on stage transition` |
 | **`8c6913c`** | `feat(pipeline): add admin-customizable stage custom input fields with add/remove management` |
 | **`acb5278`** | `feat(icp): render ICP qualification questions directly in Overview tab when lead is in ICP stage` |
