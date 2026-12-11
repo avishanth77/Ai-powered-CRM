@@ -22,6 +22,7 @@ import {
   Sparkles,
   RotateCcw,
   Package,
+  Handshake,
 } from 'lucide-react';
 import { PriorityBadge } from '../PriorityBadge';
 import { StatusBadge } from '../StatusBadge';
@@ -50,6 +51,7 @@ export const HubSpotLeadHeader = ({
   canConvertLeads = false,
   canHandoverLeads = false,
   isAdminOrManager = false,
+  isPartnerUser = false,
 }) => {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
@@ -240,18 +242,20 @@ export const HubSpotLeadHeader = ({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      onOpenWinProb();
-                    }}
-                  >
-                    <TrendingUp size={14} />
-                    <span>Set Win Probability</span>
-                  </button>
+                  {!isPartnerUser && onOpenWinProb && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ justifyContent: 'flex-start', border: 'none', background: 'transparent' }}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onOpenWinProb();
+                      }}
+                    >
+                      <TrendingUp size={14} />
+                      <span>Set Win Probability</span>
+                    </button>
+                  )}
 
                   {onManageProducts && (
                     <button
@@ -281,7 +285,7 @@ export const HubSpotLeadHeader = ({
                     <span>Mark as Lost</span>
                   </button>
 
-                  {isAdminOrManager && (
+                  {!isPartnerUser && isAdminOrManager && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -338,13 +342,23 @@ export const HubSpotLeadHeader = ({
 
         {/* Badges strip */}
         <div className="hs-badges">
+          {lead.partner_name && (
+            <span
+              className="badge badge-success"
+              style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+              title={`Attributed Partner: ${lead.partner_name}`}
+            >
+              <Handshake size={13} />
+              <span>Partner: {lead.partner_name}</span>
+            </span>
+          )}
           {lead.priority && <PriorityBadge priority={lead.priority} />}
           {lead.status && <StatusBadge status={lead.status} />}
-          {lead.win_probability !== undefined && (
+          {!isPartnerUser && lead.win_probability !== undefined && (
             <span
               className="hs-score-badge"
-              style={{ cursor: 'pointer' }}
-              onClick={onOpenWinProb}
+              style={{ cursor: onOpenWinProb ? 'pointer' : 'default' }}
+              onClick={onOpenWinProb || undefined}
               title="Win Probability"
             >
               <TrendingUp size={13} />

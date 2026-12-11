@@ -12,6 +12,8 @@ class LeadFilter(django_filters.FilterSet):
     buying_intent = django_filters.ChoiceFilter(choices=Lead.BuyingIntent.choices)
     lead_type = django_filters.ChoiceFilter(choices=Lead.LeadType.choices)
     source = django_filters.ModelChoiceFilter(queryset=LeadSource.objects.all())
+    partner = django_filters.NumberFilter(field_name='partner__id')
+    partner_code = django_filters.CharFilter(field_name='partner__code', lookup_expr='iexact')
     assigned_to = django_filters.NumberFilter(field_name='assigned_to__id')
     created_after = django_filters.DateTimeFilter(field_name='created_at', lookup_expr='gte')
     created_before = django_filters.DateTimeFilter(field_name='created_at', lookup_expr='lte')
@@ -33,6 +35,8 @@ class LeadFilter(django_filters.FilterSet):
             'buying_intent',
             'lead_type',
             'source',
+            'partner',
+            'partner_code',
             'assigned_to',
             'created_after',
             'created_before',

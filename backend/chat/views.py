@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
+from accounts.permissions import IsNotPartnerUser
 from .models import ChatMessage
 from .serializers import (
     ChatMessageSerializer,
@@ -24,7 +25,7 @@ class ConversationListView(APIView):
     Lists all active CRM teammates available for 1-on-1 direct chat,
     along with the snippet of the most recent message and unread count.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     @extend_schema(responses={200: ConversationSerializer(many=True)})
     def get(self, request, *args, **kwargs):
@@ -78,7 +79,7 @@ class MessageListCreateView(APIView):
     """
     Get message history between current user and a teammate, or send a new message.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     @extend_schema(
         parameters=[
@@ -194,7 +195,7 @@ class MarkReadView(APIView):
     """
     Marks all unread messages from a specific teammate as read.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     def post(self, request, *args, **kwargs):
         sender_id = request.data.get('sender_id')
@@ -221,7 +222,7 @@ class UnreadCountView(APIView):
     """
     Returns total unread 1-on-1 chat messages for the current user.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     def get(self, request, *args, **kwargs):
         count = ChatMessage.objects.filter(recipient=request.user, is_read=False).count()

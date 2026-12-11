@@ -20,7 +20,7 @@ from .models import (
     WebsiteChatSession,
 )
 from accounts.serializers import UserSerializer
-from .permissions import can_manage_leads, can_win_lead, is_won_stage
+from .permissions import can_manage_leads, can_win_lead, get_user_partner_id, is_partner_user, is_won_stage
 
 User = get_user_model()
 
@@ -406,6 +406,8 @@ class LeadHandoverRequestSerializer(serializers.Serializer):
 class LeadListSerializer(serializers.ModelSerializer):
     source_name = serializers.CharField(source='source.name', read_only=True)
     pipeline_name = serializers.CharField(source='pipeline.name', read_only=True, default=None)
+    partner_name = serializers.CharField(source='partner.name', read_only=True, default=None)
+    partner_code = serializers.CharField(source='partner.code', read_only=True, default=None)
     assigned_to_details = UserSimpleSerializer(source='assigned_to', read_only=True)
     stage_name = serializers.CharField(source='stage.name', read_only=True)
     stage_details = LeadStageSerializer(source='stage', read_only=True)
@@ -473,6 +475,9 @@ class LeadListSerializer(serializers.ModelSerializer):
             'lead_score',
             'buying_intent',
             'lead_type',
+            'partner',
+            'partner_name',
+            'partner_code',
             'expected_close_date',
             'created_at',
             'updated_at',
@@ -492,10 +497,23 @@ class LeadListSerializer(serializers.ModelSerializer):
             'product_ids',
         ]
 
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if is_partner_user(user):
+            ret.pop('win_probability_override', None)
+            ret.pop('win_probability_reason', None)
+            if isinstance(ret.get('stage_details'), dict):
+                ret['stage_details'].pop('win_probability_reason', None)
+        return ret
+
 
 class LeadDetailSerializer(serializers.ModelSerializer):
     source_details = LeadSourceSerializer(source='source', read_only=True)
     pipeline_details = PipelineSimpleSerializer(source='pipeline', read_only=True)
+    partner_name = serializers.CharField(source='partner.name', read_only=True, default=None)
+    partner_code = serializers.CharField(source='partner.code', read_only=True, default=None)
     assigned_to_details = UserSimpleSerializer(source='assigned_to', read_only=True)
     created_by_details = UserSimpleSerializer(source='created_by', read_only=True)
     stage_details = LeadStageSerializer(source='stage', read_only=True)
@@ -634,6 +652,9 @@ class LeadDetailSerializer(serializers.ModelSerializer):
             'qualification_notes',
             # Sales Information
             'lead_type',
+            'partner',
+            'partner_name',
+            'partner_code',
             'source',
             'source_details',
             'pipeline',
@@ -674,6 +695,19 @@ class LeadDetailSerializer(serializers.ModelSerializer):
             'custom_properties',
             'stage_custom_properties',
         ]
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if is_partner_user(user):
+            ret.pop('win_probability_override', None)
+            ret.pop('win_probability_reason', None)
+            if isinstance(ret.get('stage_details'), dict):
+                ret['stage_details'].pop('win_probability_reason', None)
+            if isinstance(ret.get('previous_stage_details'), dict):
+                ret['previous_stage_details'].pop('win_probability_reason', None)
+        return ret
 
 
 class WebsiteChatSessionSerializer(serializers.ModelSerializer):
@@ -821,6 +855,7 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
             'qualification_notes',
             # Sales Information
             'lead_type',
+            'partner',
             'source',
             'pipeline',
             'stage',
@@ -839,6 +874,19 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
             'custom_properties',
             'stage_custom_properties',
         ]
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if is_partner_user(user):
+            ret.pop('win_probability_override', None)
+            ret.pop('win_probability_reason', None)
+            if isinstance(ret.get('stage_details'), dict):
+                ret['stage_details'].pop('win_probability_reason', None)
+            if isinstance(ret.get('previous_stage_details'), dict):
+                ret['previous_stage_details'].pop('win_probability_reason', None)
+        return ret
 
     def to_internal_value(self, data):
         internal = super().to_internal_value(data)
@@ -1023,6 +1071,23 @@ class LeadCreateUpdateSerializer(serializers.ModelSerializer):
             allowed_assignees = (self.instance.assigned_to,) if self.instance else (request.user, None)
             if attrs['assigned_to'] not in allowed_assignees:
                 raise serializers.ValidationError({'assigned_to': 'Only managers and admins can assign another user.'})
+
+        if request and is_partner_user(request.user):
+            partner_id = get_user_partner_id(request.user)
+            if not partner_id:
+                raise serializers.ValidationError({'partner': 'Active Partner profile required.'})
+            if attrs.get('win_probability_override') is not None or (attrs.get('win_probability_reason') or '').strip():
+                raise serializers.ValidationError({
+                    'win_probability_override': 'Partner users cannot view or modify internal win probability overrides.'
+                })
+            attrs.pop('win_probability_override', None)
+            attrs.pop('win_probability_reason', None)
+            requested_partner = attrs.get('partner')
+            if requested_partner and requested_partner.id != partner_id:
+                raise serializers.ValidationError({'partner': 'You cannot attribute a lead to another partner.'})
+            if not self.instance:
+                attrs['partner_id'] = partner_id
+                attrs['lead_type'] = Lead.LeadType.PARTNER
         return attrs
 
     def create(self, validated_data):

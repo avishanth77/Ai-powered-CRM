@@ -81,15 +81,19 @@ export const LeadDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, canAssignLeads, canConvertLeads, canHandoverLeads } = useAuth();
+  const { user, canAssignLeads, canConvertLeads, canHandoverLeads, isPartnerUser } = useAuth();
   const { showToast } = useToast();
 
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(true);
   const initialTab = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState(
-    initialTab === 'history' ? 'activities' : (initialTab || 'overview')
-  );
+  const resolvedInitialTab =
+    initialTab === 'history'
+      ? 'activities'
+      : isPartnerUser && initialTab === 'notes'
+      ? 'overview'
+      : (initialTab || 'overview');
+  const [activeTab, setActiveTab] = useState(resolvedInitialTab);
   const [customPropsModalOpen, setCustomPropsModalOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -347,17 +351,20 @@ export const LeadDetails = () => {
 
   useEffect(() => {
     fetchLeadDetails();
-    fetchNotes();
     fetchTimeline();
     fetchFollowups();
-    fetchHandovers();
     fetchIcpHistory();
     fetchWebsiteChats();
+
+    if (!isPartnerUser) {
+      fetchNotes();
+      fetchHandovers();
+    }
 
     if (canAssignLeads || canHandoverLeads) {
       userApi.getUsers().then((res) => setUsersList(asList(res.results ?? res))).catch(() => {});
     }
-  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, fetchWebsiteChats, canAssignLeads, canHandoverLeads]);
+  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, fetchWebsiteChats, canAssignLeads, canHandoverLeads, isPartnerUser]);
 
   const handleIcpCompleted = useCallback((qualificationData) => {
     setIcpRefreshToken((prev) => prev + 1);
@@ -414,9 +421,11 @@ export const LeadDetails = () => {
     try {
       const payload = {
         stage: targetStage.id,
-        win_probability_override: winProbability,
-        win_probability_reason: winProbabilityReason,
       };
+      if (!isPartnerUser) {
+        payload.win_probability_override = winProbability;
+        payload.win_probability_reason = winProbabilityReason;
+      }
       if (lostReason) {
         payload.lost_reason = lostReason;
       }
@@ -841,12 +850,13 @@ export const LeadDetails = () => {
           }
         }}
         onDelete={() => setDeleteConfirmOpen(true)}
-        onOpenWinProb={handleOpenEditWinProb}
+        onOpenWinProb={isPartnerUser ? null : handleOpenEditWinProb}
         onManageProducts={handleOpenEditProducts}
         canAssignLeads={canAssignLeads}
         canConvertLeads={canConvertLeads}
         canHandoverLeads={canHandoverLeads}
-        isAdminOrManager={user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.is_superuser}
+        isAdminOrManager={!isPartnerUser && (user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.is_superuser)}
+        isPartnerUser={isPartnerUser}
       />
 
       {/* HubSpot Navigation Tabs */}
@@ -878,14 +888,16 @@ export const LeadDetails = () => {
           )}
         </button>
 
-        <button
-          type="button"
-          className={`hs-tab-btn ${activeTab === 'notes' ? 'active' : ''}`}
-          onClick={() => setActiveTab('notes')}
-        >
-          <span>Notes & Team Collab</span>
-          <span className="hs-tab-pill">{notes.length}</span>
-        </button>
+        {!isPartnerUser && (
+          <button
+            type="button"
+            className={`hs-tab-btn ${activeTab === 'notes' ? 'active' : ''}`}
+            onClick={() => setActiveTab('notes')}
+          >
+            <span>Notes & Team Collab</span>
+            <span className="hs-tab-pill">{notes.length}</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -950,6 +962,7 @@ export const LeadDetails = () => {
               fetchLeadDetails();
               fetchTimeline();
             }}
+            isPartnerUser={isPartnerUser}
           />
         )}
 
@@ -1006,7 +1019,7 @@ export const LeadDetails = () => {
           />
         )}
 
-        {activeTab === 'notes' && (
+        {!isPartnerUser && activeTab === 'notes' && (
           <HubSpotNotesCollabTab
             lead={lead}
             notes={notes}
@@ -1665,7 +1678,7 @@ export const LeadDetails = () => {
 
 
       {/* Quick Edit Win Probability Modal */}
-      {isEditWinProbOpen && (
+      {!isPartnerUser && isEditWinProbOpen && (
         <div
           className="modal-backdrop"
           onClick={!isSubmittingWinProb ? () => setIsEditWinProbOpen(false) : undefined}

@@ -27,6 +27,7 @@ import {
   MessageSquare,
   Contact,
   FolderOpen,
+  Handshake,
 } from 'lucide-react';
 
 export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
@@ -37,6 +38,9 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
     isAdmin,
     isManager,
     isExecutive,
+    isPartnerManager,
+    isPartnerUser,
+    canManagePartners,
     canManageStages,
     canManageSources,
     canManageIcp,
@@ -89,86 +93,119 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
     };
   }, [isMobileOpen, onCloseMobile]);
 
-  const navItems = [
-    {
-      label: 'Dashboard',
-      path: '/dashboard',
-      icon: LayoutDashboard,
-      show: true,
-    },
-    {
-      label: isExecutive ? 'My Leads' : 'Leads',
-      path: '/leads',
-      icon: Users2,
-      show: true,
-    },
-    {
-      label: 'Contacts',
-      path: '/contacts',
-      icon: Contact,
-      show: true,
-    },
-    {
-      label: 'Pipeline',
-      path: '/pipeline',
-      icon: Kanban,
-      show: true,
-    },
-    {
-      label: 'Calendar',
-      path: '/calendar',
-      icon: Calendar,
-      show: true,
-    },
-    {
-      label: isExecutive ? 'My Follow-ups' : 'Follow-ups',
-      path: '/follow-ups',
-      icon: Clock,
-      show: true,
-    },
-    {
-      label: 'Customers',
-      path: '/customers',
-      icon: Briefcase,
-      show: true,
-    },
-    {
-      label: 'File Center',
-      path: '/file-center',
-      icon: FolderOpen,
-      show: true,
-    },
-    {
-      label: isExecutive ? 'My Performance' : 'Reports & Analytics',
-      path: '/reports',
-      icon: BarChart3,
-      show: true,
-    },
-    {
-      label: 'User Management',
-      path: '/users',
-      icon: UserCog,
-      show: isAdmin || isManager,
-    },
-    {
-      label: 'Notifications',
-      path: '/notifications',
-      icon: Bell,
-      show: true,
-    },
-    {
-      label: 'Team Chat',
-      path: '/chat',
-      icon: MessageSquare,
-      show: true,
-    },
-    {
-      label: 'AI Center',
-      path: '/ai',
-      icon: Bot,
-      show: true,
-    },
-  ];
+  const navItems = isPartnerUser
+    ? [
+        {
+          label: 'Partner Portal',
+          path: '/partner-portal',
+          icon: Handshake,
+          show: true,
+        },
+        {
+          label: 'My Leads',
+          path: '/leads',
+          icon: Users2,
+          show: true,
+        },
+        {
+          label: 'Follow-ups',
+          path: '/follow-ups',
+          icon: Clock,
+          show: true,
+        },
+        {
+          label: 'Profile & Security',
+          path: '/settings?tab=profile',
+          icon: Shield,
+          show: true,
+        },
+      ]
+    : [
+        {
+          label: 'Dashboard',
+          path: '/dashboard',
+          icon: LayoutDashboard,
+          show: true,
+        },
+        {
+          label: isExecutive ? 'My Leads' : 'Leads',
+          path: '/leads',
+          icon: Users2,
+          show: true,
+        },
+        {
+          label: 'Contacts',
+          path: '/contacts',
+          icon: Contact,
+          show: true,
+        },
+        {
+          label: 'Pipeline',
+          path: '/pipeline',
+          icon: Kanban,
+          show: true,
+        },
+        {
+          label: 'Calendar',
+          path: '/calendar',
+          icon: Calendar,
+          show: true,
+        },
+        {
+          label: isExecutive ? 'My Follow-ups' : 'Follow-ups',
+          path: '/follow-ups',
+          icon: Clock,
+          show: true,
+        },
+        {
+          label: 'Customers',
+          path: '/customers',
+          icon: Briefcase,
+          show: true,
+        },
+        {
+          label: 'Partners',
+          path: '/partners',
+          icon: Handshake,
+          show: canManagePartners,
+        },
+        {
+          label: 'File Center',
+          path: '/file-center',
+          icon: FolderOpen,
+          show: true,
+        },
+        {
+          label: isExecutive ? 'My Performance' : 'Reports & Analytics',
+          path: '/reports',
+          icon: BarChart3,
+          show: true,
+        },
+        {
+          label: 'User Management',
+          path: '/users',
+          icon: UserCog,
+          show: isAdmin || isManager,
+        },
+        {
+          label: 'Notifications',
+          path: '/notifications',
+          icon: Bell,
+          show: true,
+        },
+        {
+          label: 'Team Chat',
+          path: '/chat',
+          icon: MessageSquare,
+          show: true,
+        },
+        {
+          label: 'AI Center',
+          path: '/ai',
+          icon: Bot,
+          show: true,
+        },
+      ];
 
   const settingsSubItems = [
     {
@@ -293,59 +330,63 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
               );
             })}
 
-          {/* Settings Section Header */}
-          <div className="sidebar-section-title">Configuration</div>
+          {!isPartnerUser && (
+            <>
+              {/* Settings Section Header */}
+              <div className="sidebar-section-title">Configuration</div>
 
-          {/* Settings Dropdown Accordion */}
-          <div className="sidebar-dropdown-group">
-            <button
-              type="button"
-              className={`sidebar-link sidebar-dropdown-toggle ${isSettingsActive ? 'sidebar-link-active' : ''}`}
-              onClick={handleToggleSettings}
-              aria-expanded={settingsOpen}
-              aria-controls="sidebar-settings-submenu"
-              title={isExpanded ? undefined : 'Settings'}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <Settings size={19} className="nav-icon" />
-                <span className="sidebar-link-text">Settings</span>
+              {/* Settings Dropdown Accordion */}
+              <div className="sidebar-dropdown-group">
+                <button
+                  type="button"
+                  className={`sidebar-link sidebar-dropdown-toggle ${isSettingsActive ? 'sidebar-link-active' : ''}`}
+                  onClick={handleToggleSettings}
+                  aria-expanded={settingsOpen}
+                  aria-controls="sidebar-settings-submenu"
+                  title={isExpanded ? undefined : 'Settings'}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <Settings size={19} className="nav-icon" />
+                    <span className="sidebar-link-text">Settings</span>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className="chevron-icon"
+                    style={{
+                      transform: settingsOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.2s ease',
+                    }}
+                  />
+                </button>
+
+                {settingsOpen && (
+                  <div id="sidebar-settings-submenu" className="sidebar-submenu" role="menu">
+                    {visibleSettingsSubItems.map((subItem) => {
+                      const SubIcon = subItem.icon;
+                      const isSubActive =
+                        isSettingsActive &&
+                        (activeTabParam === subItem.tab ||
+                          (!activeTabParam && subItem.tab === defaultSettingsTab));
+
+                      return (
+                        <NavLink
+                          key={subItem.tab}
+                          to={`/settings?tab=${subItem.tab}`}
+                          className={`sidebar-sublink ${isSubActive ? 'sidebar-sublink-active' : ''}`}
+                          onClick={onCloseMobile}
+                          role="menuitem"
+                          title={isExpanded ? undefined : subItem.label}
+                        >
+                          <SubIcon size={14} className="sublink-icon" />
+                          <span className="sidebar-sublink-text">{subItem.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <ChevronDown
-                size={16}
-                className="chevron-icon"
-                style={{
-                  transform: settingsOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                  transition: 'transform 0.2s ease',
-                }}
-              />
-            </button>
-
-            {settingsOpen && (
-              <div id="sidebar-settings-submenu" className="sidebar-submenu" role="menu">
-                {visibleSettingsSubItems.map((subItem) => {
-                  const SubIcon = subItem.icon;
-                  const isSubActive =
-                    isSettingsActive &&
-                    (activeTabParam === subItem.tab ||
-                      (!activeTabParam && subItem.tab === defaultSettingsTab));
-
-                  return (
-                    <NavLink
-                      key={subItem.tab}
-                      to={`/settings?tab=${subItem.tab}`}
-                      className={`sidebar-sublink ${isSubActive ? 'sidebar-sublink-active' : ''}`}
-                      onClick={onCloseMobile}
-                      role="menuitem"
-                      title={isExpanded ? undefined : subItem.label}
-                    >
-                      <SubIcon size={14} className="sublink-icon" />
-                      <span className="sidebar-sublink-text">{subItem.label}</span>
-                    </NavLink>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </nav>
 
         <div className="sidebar-footer">
@@ -355,6 +396,8 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
               {user?.role === 'ADMIN' && 'System Admin Mode'}
               {user?.role === 'MANAGER' && 'Sales Manager Mode'}
               {user?.role === 'EXECUTIVE' && 'Executive Rep Mode'}
+              {user?.role === 'PARTNER_MANAGER' && 'Partner Manager Mode'}
+              {user?.role === 'PARTNER_USER' && 'Partner Portal Mode'}
             </span>
           </div>
         </div>

@@ -6,7 +6,7 @@ from django.db.models import Q
 
 from .models import StaffTarget
 from .serializers import StaffTargetSerializer, StaffTargetSaveSerializer
-from .permissions import IsAdmin, IsManagerOrAdmin
+from .permissions import IsAdmin, IsManagerOrAdmin, IsNotPartnerUser
 from .services.target_service import (
     calculate_staff_progress,
     get_or_create_staff_target,
@@ -29,7 +29,7 @@ class StaffTargetViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsManagerOrAdmin()]
-        return [permissions.IsAuthenticated()]
+        return [IsNotPartnerUser()]
 
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
@@ -106,7 +106,7 @@ class StaffTargetViewSet(viewsets.ModelViewSet):
                 'data': [report],
             })
 
-    @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])
+    @action(detail=False, methods=['get'], permission_classes=[IsNotPartnerUser])
     def current(self, request):
         """
         Retrieves current active daily and monthly target + real-time performance progress.
@@ -148,7 +148,7 @@ class StaffTargetViewSet(viewsets.ModelViewSet):
             'data': overview_data,
         })
 
-    @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])
+    @action(detail=False, methods=['get'], permission_classes=[IsNotPartnerUser])
     def presets(self, request):
         """
         Returns standard recommended target presets for Admin customization.

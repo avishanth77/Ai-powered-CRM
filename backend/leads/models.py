@@ -367,6 +367,14 @@ class Lead(models.Model):
         default=LeadType.INBOUND,
         blank=True
     )
+    partner = models.ForeignKey(
+        'partners.Partner',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='leads',
+        db_index=True
+    )
     previous_stage = models.ForeignKey(
         'LeadStage',
         on_delete=models.SET_NULL,
@@ -386,6 +394,7 @@ class Lead(models.Model):
             models.Index(fields=['pipeline']),
             models.Index(fields=['stage']),
             models.Index(fields=['assigned_to']),
+            models.Index(fields=['partner']),
             models.Index(fields=['created_at']),
         ]
 

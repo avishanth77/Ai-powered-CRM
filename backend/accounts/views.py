@@ -35,7 +35,7 @@ from .serializers import (
     ForgotPasswordSerializer,
     ResetPasswordSerializer
 )
-from .permissions import IsAdmin, IsManagerOrAdmin
+from .permissions import IsAdmin, IsManagerOrAdmin, IsPartnerManagerOrAdmin, IsNotPartnerUser
 
 User = get_user_model()
 
@@ -273,20 +273,20 @@ class LogoutView(APIView):
 class UserViewSet(viewsets.ModelViewSet):
     """
     Manage system users.
-    - List/Retrieve: Manager and Admin
-    - Create/Update/Delete: Admin only
+    - List/Retrieve: Internal staff (ADMIN, MANAGER, PARTNER_MANAGER full details; EXECUTIVE minimal directory; PARTNER_USER blocked 403)
+    - Create/Update/Delete:
+      * ADMIN: any user role
+      * MANAGER / PARTNER_MANAGER: PARTNER_USER accounts only
+      * EXECUTIVE / PARTNER_USER: forbidden (403)
     """
-    queryset = User.objects.all().order_by('first_name', 'last_name')
+    queryset = User.objects.select_related('partner_profile__partner').all().order_by('first_name', 'last_name')
     filterset_fields = ['role', 'is_active']
     search_fields = ['email', 'first_name', 'last_name', 'phone']
 
     def get_permissions(self):
-        if self.action in ['create', 'destroy']:
-            return [IsAdmin()]
-        elif self.action in ['update', 'partial_update']:
-            return [IsAdmin()]
-        # List and Retrieve accessible to Managers and Admins (needed for assigning leads)
-        return [permissions.IsAuthenticated()]
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+            return [IsPartnerManagerOrAdmin()]
+        return [IsNotPartnerUser()]
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -294,9 +294,44 @@ class UserViewSet(viewsets.ModelViewSet):
         elif self.action in ['update', 'partial_update']:
             return UserUpdateSerializer
         user = getattr(self.request, 'user', None)
-        if user and not (user.is_superuser or user.role in ['ADMIN', 'MANAGER']):
+        if user and not (user.is_superuser or user.role in ['ADMIN', 'MANAGER', 'PARTNER_MANAGER']):
             return StaffDirectorySerializer
         return UserSerializer
+
+    def _is_full_admin(self, user):
+        return bool(user and user.is_authenticated and (user.role == User.Role.ADMIN or user.is_superuser))
+
+    def create(self, request, *args, **kwargs):
+        if not self._is_full_admin(request.user):
+            requested_role = request.data.get('role')
+            if requested_role != User.Role.PARTNER_USER:
+                return Response(
+                    {'success': False, 'message': 'Only administrators can create internal CRM users.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        if not self._is_full_admin(request.user):
+            if instance.role != User.Role.PARTNER_USER:
+                return Response(
+                    {'success': False, 'message': 'Only administrators can modify internal CRM users.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            if 'role' in request.data and request.data.get('role') != User.Role.PARTNER_USER:
+                return Response(
+                    {'success': False, 'message': 'Only administrators can change user roles.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
@@ -305,17 +340,25 @@ class UserViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         """
         Deactivate a user and reassign their leads safely.
-        Restricted exclusively to Admins.
-        Includes self-deletion guard and automatic lead reassignment or unlinking.
-        Preserves chat history, call logs, and audit trails by performing soft deactivation.
+        - Admins: any user (with last-admin & self-deletion guards)
+        - Manager / Partner Manager: PARTNER_USER accounts only
         """
-        if not (request.user and request.user.is_authenticated and (request.user.role == 'ADMIN' or request.user.is_superuser)):
+        user = request.user
+        if not (user and user.is_authenticated and (
+            user.role in [User.Role.ADMIN, User.Role.MANAGER, User.Role.PARTNER_MANAGER] or user.is_superuser
+        )):
             return Response(
-                {'success': False, 'message': 'Only administrators can remove users from the CRM.'},
+                {'success': False, 'message': 'You do not have permission to remove users from the CRM.'},
                 status=status.HTTP_403_FORBIDDEN
             )
 
         instance = self.get_object()
+
+        if not self._is_full_admin(user) and instance.role != User.Role.PARTNER_USER:
+            return Response(
+                {'success': False, 'message': 'Only administrators can remove internal CRM users.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         # Prevent self-deletion
         if instance.id == request.user.id:
@@ -364,6 +407,14 @@ class UserViewSet(viewsets.ModelViewSet):
             instance.is_active = False
             instance.set_unusable_password()
             instance.save(update_fields=['is_active', 'password'])
+
+            try:
+                pu = instance.partner_profile
+                if pu and pu.is_active:
+                    pu.is_active = False
+                    pu.save(update_fields=['is_active', 'updated_at'])
+            except Exception:
+                pass
 
             # Revoke all outstanding refresh tokens
             revoke_user_refresh_tokens(instance)

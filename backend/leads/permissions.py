@@ -2,6 +2,24 @@ from django.db.models import Q
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 
+def get_user_partner_id(user):
+    if not user or not user.is_authenticated or not user.is_active:
+        return None
+    try:
+        pu = user.partner_profile
+        if pu and pu.is_active:
+            return pu.partner_id
+    except Exception:
+        pass
+    return None
+
+
+def is_partner_user(user):
+    return bool(
+        user and user.is_authenticated and not user.is_superuser and user.role == 'PARTNER_USER'
+    )
+
+
 def can_manage_leads(user):
     return bool(user and user.is_authenticated and user.is_active and (
         user.is_superuser or user.role in ('ADMIN', 'MANAGER')
@@ -13,13 +31,27 @@ def scope_leads(queryset, user):
         return queryset.none()
     if can_manage_leads(user):
         return queryset
+    if user.role == 'PARTNER_MANAGER':
+        return queryset.filter(Q(partner__isnull=False) | Q(assigned_to=user) | Q(created_by=user))
+    if user.role == 'PARTNER_USER':
+        partner_id = get_user_partner_id(user)
+        if not partner_id:
+            return queryset.none()
+        return queryset.filter(partner_id=partner_id)
     return queryset.filter(Q(assigned_to=user) | Q(created_by=user))
 
 
 def can_access_lead(user, lead):
-    return bool(user and user.is_authenticated and user.is_active and (
-        can_manage_leads(user) or user.pk in (lead.assigned_to_id, lead.created_by_id)
-    ))
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if can_manage_leads(user):
+        return True
+    if user.role == 'PARTNER_MANAGER':
+        return bool(lead.partner_id or user.pk in (lead.assigned_to_id, lead.created_by_id))
+    if user.role == 'PARTNER_USER':
+        partner_id = get_user_partner_id(user)
+        return bool(partner_id and lead.partner_id == partner_id)
+    return user.pk in (lead.assigned_to_id, lead.created_by_id)
 
 
 def is_won_stage(stage):
@@ -27,7 +59,13 @@ def is_won_stage(stage):
 
 
 def can_win_lead(user, lead):
-    return bool(can_manage_leads(user) and lead and lead.stage and lead.stage.slug == 'qualified')
+    if not lead or not lead.stage or lead.stage.slug != 'qualified':
+        return False
+    if can_manage_leads(user):
+        return True
+    if user and user.is_authenticated and user.is_active and user.role == 'PARTNER_MANAGER' and lead.partner_id:
+        return True
+    return False
 
 
 class LeadPermission(BasePermission):

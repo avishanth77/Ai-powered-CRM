@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'products',
     'telegram_bot',
     'chat',
+    'partners',
 ]
 
 MIDDLEWARE = [

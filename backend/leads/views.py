@@ -58,6 +58,8 @@ from .permissions import (
     CustomPropertyPermission,
     LeadAssignmentPermission,
     can_manage_leads,
+    get_user_partner_id,
+    is_partner_user,
     is_won_stage,
     scope_leads,
 )
@@ -641,8 +643,7 @@ class LeadStageViewSet(viewsets.ModelViewSet):
             else:
                 leads_qs = leads_qs.filter(lead_products__product__code__iexact=prod_filter).distinct()
 
-        if user.is_authenticated and user.role == 'EXECUTIVE' and not user.is_superuser:
-            leads_qs = leads_qs.filter(Q(assigned_to=user) | Q(created_by=user))
+        leads_qs = scope_leads(leads_qs, user)
 
         stages = LeadStage.objects.filter(pipeline=target_pipeline, is_active=True).order_by('display_order', 'id')
         total_leads = leads_qs.count()
@@ -669,7 +670,7 @@ class LeadStageViewSet(viewsets.ModelViewSet):
                 'display_order': stg.display_order,
                 'is_system': stg.is_system,
                 'win_probability': win_prob,
-                'win_probability_reason': reason,
+                **({'win_probability_reason': reason} if not is_partner_user(user) else {}),
                 'leads_count': count,
                 'distribution_percentage': dist_percent,
                 'total_value': float(val),
@@ -859,6 +860,11 @@ def ensure_customer_for_won_lead(lead, user=None):
         customer=customer,
         actor=user
     )
+    try:
+        from partners.services import create_partner_commission_for_won_lead
+        create_partner_commission_for_won_lead(lead, actor=user)
+    except Exception as e:
+        logger.warning(f"Could not create partner commission for won lead {lead.id}: {e}")
     return customer
 
 
@@ -954,7 +960,7 @@ class LeadViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Lead.objects.select_related('source', 'pipeline', 'pipeline__product', 'stage', 'previous_stage', 'assigned_to', 'created_by') \
+        qs = Lead.objects.select_related('source', 'pipeline', 'pipeline__product', 'stage', 'previous_stage', 'assigned_to', 'created_by', 'partner') \
                          .prefetch_related('lead_products__product', 'custom_property_values__property_def') \
                          .annotate(
                              notes_count=Count('notes', distinct=True),
@@ -1149,7 +1155,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         Only Managers and Admins can convert leads.
         """
         user = request.user
-        if user.role == 'EXECUTIVE' and not user.is_superuser:
+        if user.role in ('EXECUTIVE', 'PARTNER_USER') and not user.is_superuser:
             return Response({
                 'success': False,
                 'message': 'Only Managers and Admins are permitted to convert leads to customers.'
@@ -1239,6 +1245,12 @@ class LeadViewSet(viewsets.ModelViewSet):
                     actor=user
                 )
 
+            try:
+                from partners.services import create_partner_commission_for_won_lead
+                create_partner_commission_for_won_lead(lead, actor=user)
+            except Exception as e:
+                logger.warning(f"Could not create partner commission on convert for lead {lead.id}: {e}")
+
         return Response({
             'success': True,
             'message': 'Lead successfully converted to customer.',
@@ -1307,7 +1319,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         Manually trigger the auto-assignment engine on a lead (Manager/Admin only).
         """
         user = request.user
-        if user.role == 'EXECUTIVE' and not user.is_superuser:
+        if user.role in ('EXECUTIVE', 'PARTNER_USER') and not user.is_superuser:
             return Response({
                 'success': False,
                 'message': 'Only Managers and Admins can trigger lead auto-assignment.'
@@ -1496,6 +1508,11 @@ class LeadViewSet(viewsets.ModelViewSet):
         Rows that fail validation are skipped and reported per row.
         """
         user = request.user
+        if is_partner_user(user):
+            return Response({
+                'success': False,
+                'message': 'Partner users are not permitted to bulk import CRM leads.'
+            }, status=status.HTTP_403_FORBIDDEN)
         upload = request.FILES.get('file')
         if not upload:
             return Response({
@@ -2132,11 +2149,11 @@ class LeadViewSet(viewsets.ModelViewSet):
                 'color': stage.color,
                 'display_order': stage.display_order,
                 'win_probability': getattr(stage, 'win_probability', 10),
-                'win_probability_reason': getattr(stage, 'win_probability_reason', ''),
+                **({'win_probability_reason': getattr(stage, 'win_probability_reason', '')} if not is_partner_user(request.user) else {}),
                 'count': count,
                 'total_count': count,
                 'has_more': count > stage_limit,
-                'leads': LeadListSerializer(leads_in_stage, many=True).data
+                'leads': LeadListSerializer(leads_in_stage, many=True, context={'request': request}).data
             }
 
         return Response({
@@ -2227,6 +2244,9 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
                 Q(lead__assigned_to=user) |
                 Q(lead__created_by=user)
             )
+        elif is_partner_user(user):
+            partner_id = get_user_partner_id(user)
+            qs = qs.filter(lead__partner_id=partner_id) if partner_id else qs.none()
 
         return qs.order_by('stage__display_order', 'order', 'due_date', 'id')
 
@@ -2292,8 +2312,13 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='reassign')
     def reassign(self, request, pk=None):
-        task = self.get_object()
         user = request.user
+        if is_partner_user(user):
+            return Response({
+                'success': False,
+                'message': 'Partner users are not permitted to reassign stage tasks.'
+            }, status=status.HTTP_403_FORBIDDEN)
+        task = self.get_object()
         if user.role == User.Role.EXECUTIVE and not user.is_superuser:
             if task.assigned_to != user and task.lead.assigned_to != user:
                 return Response({
@@ -2337,6 +2362,11 @@ class LeadStageTaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='manager-overview')
     def manager_overview(self, request):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users cannot access internal manager overview.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         now = timezone.now()
         qs = LeadStageTask.objects.select_related('lead', 'stage', 'assigned_to').all()
 

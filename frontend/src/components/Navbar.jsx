@@ -9,7 +9,7 @@ import { NotificationBell } from './NotificationBell';
 import { chatApi } from '../api/chatApi';
 
 export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarOpen = false, onOpenAi, isAiOpen = false }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, isPartnerUser } = useAuth();
   const { theme, isDark, toggleTheme } = useTheme();
   const [showDropdown, setShowDropdown] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -18,8 +18,8 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
   // Poll for unread direct chat messages
   useEffect(() => {
     let isMounted = true;
+    if (!user || isPartnerUser) return undefined;
     const fetchUnread = () => {
-      if (!user) return;
       chatApi
         .getUnreadCount()
         .then((res) => {
@@ -36,7 +36,7 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
       isMounted = false;
       clearInterval(interval);
     };
-  }, [user]);
+  }, [user, isPartnerUser]);
 
   // Close the profile menu on click outside or Escape
   useEffect(() => {
@@ -67,7 +67,7 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
 
   const getRoleBadgeClass = () => {
     if (user?.role === 'ADMIN') return 'role-badge-admin';
-    if (user?.role === 'MANAGER') return 'role-badge-manager';
+    if (user?.role === 'MANAGER' || user?.role === 'PARTNER_MANAGER') return 'role-badge-manager';
     return 'role-badge-executive';
   };
 
@@ -86,7 +86,7 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
         <div className="navbar-breadcrumb">
           <span className="navbar-project-tag">CRM Lite</span>
           <span className="navbar-divider">/</span>
-          <span className="navbar-portal-title">Sales Workspace</span>
+          <span className="navbar-portal-title">{isPartnerUser ? 'Partner Portal' : 'Sales Workspace'}</span>
         </div>
       </div>
 
@@ -107,19 +107,21 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
         <NotificationBell />
 
         {/* 1-on-1 Team Direct Chat Button */}
-        <Link
-          to="/chat"
-          className="navbar-alert-link navbar-chat-link"
-          title="Team Direct Chat"
-          aria-label={unreadChatCount > 0 ? `${unreadChatCount} unread direct messages` : 'Team Direct Chat'}
-        >
-          <MessageSquare size={18} />
-          {unreadChatCount > 0 && (
-            <span className="alert-count-pill chat-pill">
-              {unreadChatCount > 99 ? '99+' : unreadChatCount}
-            </span>
-          )}
-        </Link>
+        {!isPartnerUser && (
+          <Link
+            to="/chat"
+            className="navbar-alert-link navbar-chat-link"
+            title="Team Direct Chat"
+            aria-label={unreadChatCount > 0 ? `${unreadChatCount} unread direct messages` : 'Team Direct Chat'}
+          >
+            <MessageSquare size={18} />
+            {unreadChatCount > 0 && (
+              <span className="alert-count-pill chat-pill">
+                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+              </span>
+            )}
+          </Link>
+        )}
 
         {/* Overdue follow-ups alert */}
         {overdueCount > 0 && (
@@ -135,16 +137,18 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
         )}
 
         {/* AI Assistant Quick Trigger */}
-        <button
-          type="button"
-          className={`navbar-ai-btn ${isAiOpen ? 'active' : ''}`}
-          onClick={onOpenAi}
-          title={isAiOpen ? "Close AI Copilot" : "Open CRM AI Assistant"}
-          aria-label={isAiOpen ? "Close CRM AI Assistant" : "Open CRM AI Assistant"}
-        >
-          <Bot size={15} />
-          <span>{isAiOpen ? 'Close AI' : 'AI Copilot'}</span>
-        </button>
+        {!isPartnerUser && (
+          <button
+            type="button"
+            className={`navbar-ai-btn ${isAiOpen ? 'active' : ''}`}
+            onClick={onOpenAi}
+            title={isAiOpen ? "Close AI Copilot" : "Open CRM AI Assistant"}
+            aria-label={isAiOpen ? "Close CRM AI Assistant" : "Open CRM AI Assistant"}
+          >
+            <Bot size={15} />
+            <span>{isAiOpen ? 'Close AI' : 'AI Copilot'}</span>
+          </button>
+        )}
 
         <div className={`navbar-role-pill ${getRoleBadgeClass()}`}>
           <Shield size={13} />
@@ -177,7 +181,7 @@ export const Navbar = ({ onToggleMobileSidebar, overdueCount = 0, mobileSidebarO
               </div>
               <div className="dropdown-divider" />
               <Link
-                to="/settings"
+                to={isPartnerUser ? '/settings?tab=profile' : '/settings'}
                 className="dropdown-item"
                 onClick={() => setShowDropdown(false)}
               >

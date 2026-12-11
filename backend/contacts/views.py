@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from activity.models import ActivityLog
 from activity.services import log_activity
 from leads.models import Lead, LeadNote, LeadStage, Pipeline
-from leads.permissions import can_manage_leads, can_win_lead, is_won_stage
+from leads.permissions import can_manage_leads, can_win_lead, get_user_partner_id, is_partner_user, is_won_stage
 from leads.services import execute_stage_task_automations
 from products.models import LeadProduct
 from .models import Contact
@@ -23,17 +23,27 @@ def scope_contacts(queryset, user):
         return queryset.none()
     if can_manage_leads(user):
         return queryset
+    if is_partner_user(user):
+        partner_id = get_user_partner_id(user)
+        return queryset.filter(lead__partner_id=partner_id) if partner_id else queryset.none()
     return queryset.filter(Q(assigned_to=user) | Q(created_by=user))
 
 
 class ContactPermission(permissions.BasePermission):
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.is_active)
+        if not (request.user and request.user.is_authenticated and request.user.is_active):
+            return False
+        if is_partner_user(request.user):
+            return False
+        return True
 
     def has_object_permission(self, request, view, obj):
         user = request.user
         if can_manage_leads(user):
             return True
+        if is_partner_user(user):
+            partner_id = get_user_partner_id(user)
+            return bool(partner_id and request.method in permissions.SAFE_METHODS and obj.lead and obj.lead.partner_id == partner_id)
         is_owner = obj.assigned_to_id == user.id or obj.created_by_id == user.id
         if request.method == 'DELETE':
             return is_owner and obj.lead_id is None

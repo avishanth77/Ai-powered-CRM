@@ -12,7 +12,9 @@ from .serializers import (
     LeadProductSerializer,
     CustomerProductSerializer
 )
+from accounts.permissions import IsNotPartnerUser
 from leads.models import Lead
+from leads.permissions import can_access_lead, can_manage_leads, scope_leads
 
 
 class IsAdminOrManagerOrReadOnly(permissions.BasePermission):
@@ -79,7 +81,7 @@ class ProductViewSet(viewsets.ModelViewSet):
             'data': serializer.data
         })
 
-    @action(detail=False, methods=['get'])
+    @action(detail=False, methods=['get'], permission_classes=[IsNotPartnerUser])
     def stats(self, request):
         """Analytics on products: active count, deals count, pipeline value distribution."""
         products = Product.objects.all()
@@ -124,10 +126,7 @@ class IsLeadProductAuthorized(permissions.BasePermission):
         return bool(request.user and request.user.is_authenticated)
 
     def has_object_permission(self, request, view, obj):
-        user = request.user
-        if user.role in ['ADMIN', 'MANAGER'] or user.is_superuser:
-            return True
-        return obj.lead.assigned_to_id == user.id or obj.lead.created_by_id == user.id
+        return can_access_lead(request.user, obj.lead)
 
 
 class LeadProductViewSet(viewsets.ModelViewSet):
@@ -145,8 +144,8 @@ class LeadProductViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = self.queryset
-        if user.is_authenticated and user.role not in ['ADMIN', 'MANAGER'] and not user.is_superuser:
-            qs = qs.filter(Q(lead__assigned_to=user) | Q(lead__created_by=user))
+        if user.is_authenticated and not can_manage_leads(user):
+            qs = qs.filter(lead__in=scope_leads(Lead.objects.all(), user))
         lead_id = self.request.query_params.get('lead')
         if lead_id:
             return qs.filter(lead_id=lead_id)
@@ -155,9 +154,8 @@ class LeadProductViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         lead = serializer.validated_data.get('lead')
         user = self.request.user
-        if user.role not in ['ADMIN', 'MANAGER'] and not user.is_superuser:
-            if lead and lead.assigned_to_id != user.id and lead.created_by_id != user.id:
-                raise exceptions.PermissionDenied("You do not have permission to attach products to this lead.")
+        if lead and not can_access_lead(user, lead):
+            raise exceptions.PermissionDenied("You do not have permission to attach products to this lead.")
         item = serializer.save()
         # Optionally update lead expected value based on total products
         self._update_lead_deal_value(item.lead)

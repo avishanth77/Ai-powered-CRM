@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 
 export const RoleGuard = ({ allowedRoles = [], fallback = null, children }) => {
-  const { user } = useAuth();
+  const { user, isPartnerUser } = useAuth();
 
   if (!user) return fallback;
 
@@ -19,8 +19,8 @@ export const RoleGuard = ({ allowedRoles = [], fallback = null, children }) => {
         <p className="text-muted" style={{ margin: '0.5rem 0 1.5rem' }}>
           Your current role does not have permission to view this section.
         </p>
-        <Link to="/dashboard" className="btn btn-primary">
-          Back to Dashboard
+        <Link to={isPartnerUser ? '/partner-portal' : '/dashboard'} className="btn btn-primary">
+          {isPartnerUser ? 'Back to Partner Portal' : 'Back to Dashboard'}
         </Link>
       </div>
     );

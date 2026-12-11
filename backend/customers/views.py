@@ -9,6 +9,7 @@ from .serializers import CustomerSerializer
 from activity.services import log_activity
 from activity.models import ActivityLog
 from leads.models import Lead
+from leads.permissions import get_user_partner_id, is_partner_user
 
 class CustomerPermission(permissions.BasePermission):
     def has_permission(self, request, view):
@@ -25,6 +26,9 @@ class CustomerPermission(permissions.BasePermission):
             return False
         if user.is_superuser or user.role in ['ADMIN', 'MANAGER']:
             return True
+        if is_partner_user(user):
+            partner_id = get_user_partner_id(user)
+            return bool(partner_id and request.method in permissions.SAFE_METHODS and obj.lead and obj.lead.partner_id == partner_id)
         if request.method in permissions.SAFE_METHODS:
             return bool(
                 (obj.lead and (obj.lead.assigned_to_id == user.id or obj.lead.created_by_id == user.id))
@@ -38,6 +42,9 @@ def scope_customers(queryset, user):
         return queryset.none()
     if user.is_superuser or user.role in ('ADMIN', 'MANAGER'):
         return queryset
+    if is_partner_user(user):
+        partner_id = get_user_partner_id(user)
+        return queryset.filter(lead__partner_id=partner_id) if partner_id else queryset.none()
     return queryset.filter(
         Q(lead__assigned_to=user) | Q(lead__created_by=user) | Q(created_by=user)
     )
