@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>entaura.ai Chatbot ↔ CRM Integration Preview (Texol CRM UI)</title>
+  <style>
+    :root {
+      --bg-main: #f4f6f8;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: #f8fafc;
+      --bg-surface-hover: #edf2f7;
+      --bg-sidebar: #ffffff;
+      --primary: #059669;
+      --primary-hover: #047857;
+      --primary-light: #10b981;
+      --primary-subtle: rgba(16, 185, 129, 0.12);
+      --primary-glow: rgba(16, 185, 129, 0.25);
+      --accent-purple: #7c3aed;
+      --accent-purple-subtle: rgba(124, 58, 237, 0.1);
+      --border-subtle: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --success: #10b981;
+      --success-bg: rgba(16, 185, 129, 0.12);
+      --warning: #d97706;
+      --warning-bg: rgba(217, 119, 6, 0.12);
+      --info: #0284c7;
+      --info-bg: rgba(2, 132, 199, 0.12);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+      --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, 0.08);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    [data-theme="dark"] {
+      --bg-main: #07120d;
+      --bg-surface: #0e2018;
+      --bg-surface-elevated: #142a20;
+      --bg-surface-hover: #1c382b;
+      --bg-sidebar: #091711;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --primary-light: #34d399;
+      --primary-subtle: rgba(16, 185, 129, 0.15);
+      --accent-purple: #a78bfa;
+      --accent-purple-subtle: rgba(167, 139, 250, 0.14);
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text-main: #f0fdf4;
+      --text-muted: #94a3b8;
+      --text-dim: #94a3b8;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-main);
+      color: var(--text-main);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* Preview Control Banner */
+    .preview-banner {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .preview-banner-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .preview-pill {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .preview-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .view-switch-btn {
+      background: rgba(255,255,255,0.08);
+      color: #cbd5e1;
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .view-switch-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+    .view-switch-btn.active {
+      background: #10b981;
+      color: #052e16;
+      border-color: #10b981;
+    }
+
+    /* CRM App Shell */
+    .crm-shell {
+      display: flex;
+      min-height: calc(100vh - 49px);
+    }
+    .crm-sidebar {
+      width: 230px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      padding: 16px 12px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px 16px;
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--primary);
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 8px;
+    }
+    .sidebar-brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .nav-item:hover { background: var(--bg-surface-hover); color: var(--text-main); }
+    .nav-item.active {
+      background: var(--primary-subtle);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .crm-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .crm-navbar {
+      height: 60px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .breadcrumb strong { color: var(--text-main); }
+    .crm-content {
+      padding: 22px 24px;
+      max-width: 1380px;
+      width: 100%;
+    }
+
+    /* Buttons & Badges matching CRM */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-main);
+      border-color: var(--border-subtle);
+    }
+    .btn-secondary:hover { background: var(--bg-surface-hover); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .badge-primary { background: var(--primary-subtle); color: var(--primary); }
+    .badge-purple { background: var(--accent-purple-subtle); color: var(--accent-purple); }
+    .badge-info { background: var(--info-bg); color: var(--info); }
+    .badge-warning { background: var(--warning-bg); color: var(--warning); }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Lead Header + 2-Column Layout */
+    .lead-header-card {
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .lead-title-block { display: flex; align-items: center; gap: 14px; }
+    .avatar-circle {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: var(--primary-subtle);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .lead-grid {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .info-panel { padding: 16px; }
+    .info-panel h4 {
+      margin: 0 0 12px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+    }
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 13px;
+    }
+    .info-row:last-child { border-bottom: none; }
+    .info-label { color: var(--text-dim); }
+    .info-val { font-weight: 600; text-align: right; }
+
+    /* HubSpot-style CRM Tabs (.hs-tab-btn) */
+    .hs-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 10px 14px 0;
+      border-bottom: 1px solid var(--border-subtle);
+      overflow-x: auto;
+      background: var(--bg-surface);
+      border-radius: var(--radius-md) var(--radius-md) 0 0;
+    }
+    .hs-tab-btn {
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-dim);
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .hs-tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    .tab-panel {
+      padding: 18px;
+    }
+
+    /* entaura.ai Chat Summary & Transcript */
+    .ai-summary-box {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-left: 4px solid var(--primary);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .ai-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .meta-chip {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .meta-chip-label { font-size: 11px; color: var(--text-dim); display: block; }
+    .meta-chip-value { font-size: 12.5px; font-weight: 600; color: var(--text-main); }
+
+    .chat-session-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .chat-session-header {
+      padding: 12px 16px;
+      background: var(--bg-surface-elevated);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .chat-transcript {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 400px;
+      overflow-y: auto;
+      background: var(--bg-surface);
+    }
+    .bubble-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+    }
+    .bubble-row.visitor { align-self: flex-end; align-items: flex-end; }
+    .bubble-row.bot { align-self: flex-start; align-items: flex-start; }
+    .bubble-sender {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .bubble-row.visitor .bubble {
+      background: var(--primary);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .bubble-row.bot .bubble {
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      border-bottom-left-radius: 4px;
+    }
+
+    /* Split Simulator View */
+    .simulator-grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .website-mockup {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-md);
+    }
+    .browser-bar {
+      background: var(--bg-surface-elevated);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .dots { display: flex; gap: 5px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); }
+    .widget-header {
+      background: linear-gradient(135deg, #059669, #047857);
+      color: #fff;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .widget-form {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--bg-surface-elevated);
+      border-top: 1px solid var(--border-subtle);
+    }
+    .form-input, .form-textarea, .form-select {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .form-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    /* Flow Diagram Strip */
+    .flow-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .flow-step {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 12px;
+      position: relative;
+    }
+    .flow-step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--primary-subtle);
+      color: var(--primary);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-grid;
+      place-items: center;
+      margin-bottom: 6px;
+    }
+    .flow-step h5 { margin: 0 0 4px; font-size: 12.5px; }
+    .flow-step p { margin: 0; font-size: 11.5px; color: var(--text-dim); }
+
+    pre.code-block {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      overflow-x: auto;
+      margin: 0;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 1024px) {
+      .crm-sidebar { display: none; }
+      .lead-grid, .simulator-grid { grid-template-columns: 1fr; }
+      .flow-strip { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Preview Switcher -->
+  <div class="preview-banner">
+    <div class="preview-banner-title">
+      <span>entaura.ai Chatbot ↔ Texol CRM UI Mockup</span>
+      <span class="preview-pill">HTML Preview Only (No CRM Code Modified)</span>
+    </div>
+    <div class="preview-controls">
+      <button class="view-switch-btn active" onclick="switchView('lead-view', this)">1. Lead Details → Chatbot Tab</button>
+      <button class="view-switch-btn" onclick="switchView('simulator-view', this)">2. Live Website Chat → CRM Flow</button>
+      <button class="view-switch-btn" onclick="switchView('settings-view', this)">3. CRM Integration Settings</button>
+      <button class="view-switch-btn" onclick="toggleTheme()" id="themeBtn">🌙 Dark Theme</button>
+    </div>
+  </div>
+
+  <!-- CRM Layout Shell -->
+  <div class="crm-shell">
+    <aside class="crm-sidebar">
+      <div class="sidebar-brand">
+        <div class="sidebar-brand-icon">C</div>
+        <span>CRM Lite</span>
+      </div>
+      <a class="nav-item">📊 Dashboard</a>
+      <a class="nav-item active">👥 Leads</a>
+      <a class="nav-item">📇 Contacts</a>
+      <a class="nav-item">📌 Pipeline</a>
+      <a class="nav-item">📅 Calendar</a>
+      <a class="nav-item">⏰ Follow-ups</a>
+      <a class="nav-item">💼 Customers</a>
+      <a class="nav-item">📁 File Center</a>
+      <a class="nav-item">⚙️ Settings</a>
+    </aside>
+
+    <div class="crm-main">
+      <header class="crm-navbar">
+        <div class="breadcrumb">
+          <span>Leads</span>
+          <span>/</span>
+          <strong>Aarav Sharma (Apex Traders)</strong>
+          <span class="badge badge-primary">Source: entaura.ai Chatbot</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="badge badge-info">Active Webhook Connected</span>
+          <span style="font-size:12.5px; color:var(--text-muted); font-weight:600;">Admin User</span>
+        </div>
+      </header>
+
+      <main class="crm-content">
+
+        <!-- VIEW 1: LEAD DETAILS WITH ENTAURA.AI CHAT TAB -->
+        <section id="lead-view">
+          <div class="card lead-header-card">
+            <div class="lead-title-block">
+              <div class="avatar-circle">AS</div>
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <h2 style="margin:0; font-size:18px;">Aarav Sharma</h2>
+                  <span class="badge badge-primary">Stage: Qualified</span>
+                  <span class="badge badge-warning">Priority: HIGH</span>
+                </div>
+                <div style="font-size:12.5px; color:var(--text-dim); margin-top:3px;">
+                  Apex Traders • +91 98765 43210 • aarav.sharma@apextraders.in
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-secondary btn-sm">Schedule Follow-up</button>
+              <button class="btn btn-primary btn-sm">Edit Lead</button>
+            </div>
+          </div>
+
+          <div class="lead-grid">
+            <!-- Left Summary Column -->
+            <div class="card info-panel">
+              <h4>About This Lead</h4>
+              <div class="info-row"><span class="info-label">Phone</span><span class="info-val">+91 98765 43210</span></div>
+              <div class="info-row"><span class="info-label">Email</span><span class="info-val">aarav.sharma@apextraders.in</span></div>
+              <div class="info-row"><span class="info-label">Company</span><span class="info-val">Apex Traders</span></div>
+              <div class="info-row"><span class="info-label">Expected Value</span><span class="info-val">₹ 75,000.00</span></div>
+              <div class="info-row"><span class="info-label">Lead Source</span><span class="info-val">entaura.ai Chatbot</span></div>
+              <div class="info-row"><span class="info-label">Assigned To</span><span class="info-val">Sarah Chen</span></div>
+              <div class="info-row"><span class="info-label">Chat Sessions</span><span class="info-val" id="sessionCountVal">1 Session</span></div>
+            </div>
+
+            <!-- Right Tabbed Workspace -->
+            <div class="card">
+              <div class="hs-tabs">
+                <button class="hs-tab-btn">Overview</button>
+                <button class="hs-tab-btn">Activities</button>
+                <button class="hs-tab-btn">Stage Tasks</button>
+                <button class="hs-tab-btn">Notes</button>
+                <button class="hs-tab-btn active">
+                  🤖 entaura.ai Chat <span class="badge badge-primary" id="chatTabBadge">1</span>
+                </button>
+                <button class="hs-tab-btn">Files</button>
+              </div>
+
+              <div class="tab-panel" id="crmChatPanel">
+                <!-- AI Summary Card -->
+                <div class="ai-summary-box">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong style="font-size:13.5px; color:var(--primary);">AI Conversation Summary (from entaura.ai)</strong>
+                    <span class="badge badge-purple">Auto-matched via Email & Phone</span>
+                  </div>
+                  <p style="margin:8px 0 0; font-size:13px; color:var(--text-main);" id="leadAiSummaryText">
+                    Visitor inquired about the Enterprise plan on entaura.ai/pricing for a 25-seat sales team, asked about custom pipeline stages and API webhooks, and requested a demo call tomorrow at 11 AM.
+                  </p>
+                  <div class="ai-summary-grid">
+                    <div class="meta-chip">
+                      <span class="meta-chip-label">Detected Intent</span>
+                      <span class="meta-chip-value">Pricing & Enterprise Demo</span>
+                    </div>
+                    <div class="meta-chip">
+                      <span class="meta-chip-label">Product Interest</span>
+                      <span class="meta-chip-value">entaura.ai Enterprise</span>
+                    </div>
+                    <div class="meta-chip">
+                      <span class="meta-chip-label">Origin Page</span>
+                      <span class="meta-chip-value">https://entaura.ai/pricing</span>
+                    </div>
+                    <div class="meta-chip">
+                      <span class="meta-chip-label">Session ID</span>
+                      <span class="meta-chip-value">ent_sess_98412</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Chat Session Transcripts Container -->
+                <div id="chatSessionsContainer">
+                  <div class="chat-session-card">
+                    <div class="chat-session-header">
+                      <div>
+                        <strong style="font-size:13px;">Session #ent_sess_98412</strong>
+                        <span style="font-size:12px; color:var(--text-dim); margin-left:8px;">Today, 03:42 PM • 4 messages</span>
+                      </div>
+                      <span class="badge badge-primary">Synced to Lead</span>
+                    </div>
+                    <div class="chat-transcript">
+                      <div class="bubble-row bot">
+                        <span class="bubble-sender">entaura.ai Bot • 15:40</span>
+                        <div class="bubble">Hi! Welcome to entaura.ai. How can I help you today?</div>
+                      </div>
+                      <div class="bubble-row visitor">
+                        <span class="bubble-sender">Aarav Sharma (Visitor) • 15:41</span>
+                        <div class="bubble">We have 25 sales reps at Apex Traders. Does your Enterprise plan support custom pipelines and CRM webhook sync?</div>
+                      </div>
+                      <div class="bubble-row bot">
+                        <span class="bubble-sender">entaura.ai Bot • 15:41</span>
+                        <div class="bubble">Yes! Our Enterprise plan supports custom pipelines per product, role permissions, and real-time webhook integrations. Would you like our team to walk you through a demo?</div>
+                      </div>
+                      <div class="bubble-row visitor">
+                        <span class="bubble-sender">Aarav Sharma (Visitor) • 15:42</span>
+                        <div class="bubble">Yes please, schedule a demo tomorrow at 11 AM. My email is aarav.sharma@apextraders.in and phone is +91 98765 43210.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: LIVE INTEGRATION SIMULATOR -->
+        <section id="simulator-view" class="hidden">
+          <div class="flow-strip">
+            <div class="flow-step">
+              <span class="flow-step-num">1</span>
+              <h5>Website Chat on entaura.ai</h5>
+              <p>Visitor chats with the AI widget and shares name, email, or phone.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-step-num">2</span>
+              <h5>Signed Webhook POST</h5>
+              <p>entaura.ai sends transcript + summary to <code>/api/leads/chatbot-webhook/</code> with <code>X-Webhook-Secret</code>.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-step-num">3</span>
+              <h5>Lead Match / Auto-Create</h5>
+              <p>CRM checks email/phone. Matches existing Lead or creates a new Lead + Contact.</p>
+            </div>
+            <div class="flow-step">
+              <span class="flow-step-num">4</span>
+              <h5>Attached to Lead UI</h5>
+              <p>Chat bubbles + AI summary appear under Lead Details → <strong>entaura.ai Chat</strong> tab.</p>
+            </div>
+          </div>
+
+          <div class="simulator-grid">
+            <!-- Left: entaura.ai Website Widget -->
+            <div class="website-mockup">
+              <div class="browser-bar">
+                <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+                <span>https://entaura.ai/pricing</span>
+              </div>
+              <div class="widget-header">
+                <div>
+                  <strong style="font-size:14px;">entaura.ai Assistant</strong>
+                  <div style="font-size:11px; opacity:0.9;">Online • Replies instantly</div>
+                </div>
+                <span style="font-size:11px; background:rgba(255,255,255,0.2); padding:3px 8px; border-radius:999px;">Widget Preview</span>
+              </div>
+              <div class="chat-transcript" id="widgetChatPreview" style="max-height:230px;">
+                <div class="bubble-row bot">
+                  <span class="bubble-sender">entaura.ai Bot</span>
+                  <div class="bubble">Hi! Ask me anything about entaura.ai pricing or plans.</div>
+                </div>
+                <div class="bubble-row visitor">
+                  <span class="bubble-sender">Visitor</span>
+                  <div class="bubble" id="simVisitorPreview">I need API access for 15 users. Can we get a custom quote?</div>
+                </div>
+              </div>
+              <form class="widget-form" onsubmit="simulateWebhookSend(event)">
+                <div>
+                  <label class="form-label">Visitor Name</label>
+                  <input class="form-input" id="simName" value="Aarav Sharma" required />
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                  <div>
+                    <label class="form-label">Email</label>
+                    <input class="form-input" id="simEmail" value="aarav.sharma@apextraders.in" />
+                  </div>
+                  <div>
+                    <label class="form-label">Phone</label>
+                    <input class="form-input" id="simPhone" value="+91 98765 43210" />
+                  </div>
+                </div>
+                <div>
+                  <label class="form-label">New Chat Message from Visitor</label>
+                  <textarea class="form-textarea" id="simMessage" rows="2">We also need SSO and onboarding support next week. Please send the revised quote.</textarea>
+                </div>
+                <button type="submit" class="btn btn-primary" style="justify-content:center;">
+                  Send Chat to CRM Webhook →
+                </button>
+              </form>
+            </div>
+
+            <!-- Right: Live CRM Sync Log & Result -->
+            <div class="card" style="padding:18px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <h3 style="margin:0; font-size:15px;">CRM Webhook Processing & Lead Record</h3>
+                <span class="badge badge-primary" id="simStatusBadge">Ready to Receive</span>
+              </div>
+
+              <div id="simResultBox" class="ai-summary-box" style="margin-bottom:14px;">
+                <strong style="font-size:12.5px;">Match Rule Preview:</strong>
+                <p style="margin:4px 0 0; font-size:12.5px; color:var(--text-muted);" id="simMatchExplanation">
+                  Click <strong>"Send Chat to CRM Webhook →"</strong> on the left to test how entaura.ai attaches a chat session against Aarav Sharma's existing Lead (or creates a new Lead if the email/phone isn't found).
+                </p>
+              </div>
+
+              <label class="form-label">Webhook JSON Payload Sent by entaura.ai</label>
+              <pre class="code-block" id="simJsonPayload">{
+  "source": "entaura.ai",
+  "session_id": "ent_sess_98413",
+  "page_url": "https://entaura.ai/pricing",
+  "visitor": {
+    "name": "Aarav Sharma",
+    "email": "aarav.sharma@apextraders.in",
+    "phone": "+91 98765 43210"
+  },
+  "ai_summary": "Requested SSO & onboarding quote for 15 users.",
+  "messages": [
+    { "role": "bot", "text": "Hi! Ask me anything about entaura.ai pricing or plans." },
+    { "role": "visitor", "text": "We also need SSO and onboarding support next week..." }
+  ]
+}</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: CRM SETTINGS INTEGRATION PANEL -->
+        <section id="settings-view" class="hidden">
+          <div class="card" style="padding:20px; max-width:860px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border-subtle); padding-bottom:14px;">
+              <div>
+                <h2 style="margin:0; font-size:17px;">entaura.ai Website Chatbot Integration</h2>
+                <p style="margin:4px 0 0; font-size:12.5px; color:var(--text-dim);">
+                  Configure how website AI chat transcripts from entaura.ai sync to CRM Leads & Contacts
+                </p>
+              </div>
+              <span class="badge badge-primary">Enabled</span>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:14px;">
+              <div>
+                <label class="form-label">CRM Webhook Endpoint URL (Paste into entaura.ai)</label>
+                <div style="display:flex; gap:8px;">
+                  <input class="form-input" readonly value="https://your-crm-domain.com/api/leads/chatbot-webhook/" />
+                  <button class="btn btn-secondary btn-sm" onclick="alert('Copied webhook URL!')">Copy</button>
+                </div>
+              </div>
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+                <div>
+                  <label class="form-label">Webhook Secret Header (<code>X-Webhook-Secret</code>)</label>
+                  <input class="form-input" readonly value="ent_whsec_••••••••••••••••••••••••8a2f" />
+                </div>
+                <div>
+                  <label class="form-label">When No Existing Lead Matches Email/Phone</label>
+                  <select class="form-select">
+                    <option selected>Auto-create New Lead (Stage: New) + Contact</option>
+                    <option>Create Unconverted Contact Only (Review first)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+                <div>
+                  <label class="form-label">Default Lead Source</label>
+                  <input class="form-input" value="entaura.ai Chatbot" readonly />
+                </div>
+                <div>
+                  <label class="form-label">If Matched Lead is Already Won / Lost</label>
+                  <select class="form-select">
+                    <option selected>Attach chat history to the existing Lead</option>
+                    <option>Create a new follow-up Lead & link chat</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function switchView(viewId, btn) {
+      ['lead-view', 'simulator-view', 'settings-view'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== viewId);
+      });
+      document.querySelectorAll('.view-switch-btn').forEach(b => {
+        if (b.id !== 'themeBtn') b.classList.remove('active');
+      });
+      if (btn) btn.classList.add('active');
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.getAttribute('data-theme') === 'dark';
+      root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      document.getElementById('themeBtn').textContent = isDark ? '🌙 Dark Theme' : '☀️ Light Theme';
+    }
+
+    let simCount = 1;
+    function simulateWebhookSend(e) {
+      e.preventDefault();
+      const name = document.getElementById('simName').value.trim();
+      const email = document.getElementById('simEmail').value.trim();
+      const phone = document.getElementById('simPhone').value.trim();
+      const msg = document.getElementById('simMessage').value.trim();
+      simCount += 1;
+      const sessId = 'ent_sess_' + (98411 + simCount);
+
+      const isSameLead = email.toLowerCase() === 'aarav.sharma@apextraders.in' || phone.includes('98765 43210');
+
+      const payload = {
+        source: 'entaura.ai',
+        session_id: sessId,
+        page_url: 'https://entaura.ai/pricing',
+        visitor: { name, email, phone },
+        ai_summary: msg,
+        messages: [
+          { role: 'bot', text: 'Hi! Ask me anything about entaura.ai pricing or plans.' },
+          { role: 'visitor', text: msg }
+        ]
+      };
+      document.getElementById('simJsonPayload').textContent = JSON.stringify(payload, null, 2);
+      document.getElementById('simVisitorPreview').textContent = msg;
+
+      const badge = document.getElementById('simStatusBadge');
+      const explain = document.getElementById('simMatchExplanation');
+      if (isSameLead) {
+        badge.textContent = 'Attached to Existing Lead #' + 104;
+        explain.innerHTML = `Matched existing Lead <strong>${name}</strong> by email/phone. Added Session <code>#${sessId}</code> directly under <strong>Lead Details → entaura.ai Chat</strong> and notified assigned rep <strong>Sarah Chen</strong>.`;
+
+        const container = document.getElementById('chatSessionsContainer');
+        const newCard = document.createElement('div');
+        newCard.className = 'chat-session-card';
+        newCard.innerHTML = `
+          <div class="chat-session-header">
+            <div>
+              <strong style="font-size:13px;">Session #${sessId}</strong>
+              <span style="font-size:12px; color:var(--text-dim); margin-left:8px;">Just now • 2 messages</span>
+            </div>
+            <span class="badge badge-primary">Newly Synced</span>
+          </div>
+          <div class="chat-transcript">
+            <div class="bubble-row bot">
+              <span class="bubble-sender">entaura.ai Bot • Just now</span>
+              <div class="bubble">Hi! Ask me anything about entaura.ai pricing or plans.</div>
+            </div>
+            <div class="bubble-row visitor">
+              <span class="bubble-sender">${name} (Visitor) • Just now</span>
+              <div class="bubble">${msg.replace(/</g, '&lt;')}</div>
+            </div>
+          </div>
+        `;
+        container.prepend(newCard);
+        document.getElementById('chatTabBadge').textContent = simCount;
+        document.getElementById('sessionCountVal').textContent = `${simCount} Sessions`;
+        document.getElementById('leadAiSummaryText').textContent = msg;
+      } else {
+        badge.textContent = 'New Lead + Contact Created';
+        explain.innerHTML = `No existing Lead matched <code>${email || phone}</code>. CRM automatically created a new Lead for <strong>${name}</strong> (Source: <code>entaura.ai Chatbot</code>), added a linked <strong>Contact</strong>, and attached Session <code>#${sessId}</code>.`;
+      }
+    }
+  </script>
+</body>
+</html>
