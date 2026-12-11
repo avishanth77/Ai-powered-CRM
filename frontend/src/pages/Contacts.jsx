@@ -26,6 +26,7 @@ import {
   Clock,
   X,
   FileText,
+  Bot,
 } from 'lucide-react';
 
 const EMPTY_FORM = {
@@ -480,6 +481,16 @@ export const Contacts = () => {
                           <span className="badge badge-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                             <Clock size={12} />
                             <span>Not Turned into Lead</span>
+                          </span>
+                        )}
+                        {contact.website_chat_count > 0 && (
+                          <span
+                            className="badge badge-secondary"
+                            style={{ marginLeft: '0.35rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                            title="Website AI chatbot transcript attached"
+                          >
+                            <Bot size={11} />
+                            <span>Chat ({contact.website_chat_count})</span>
                           </span>
                         )}
                       </div>

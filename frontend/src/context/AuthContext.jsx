@@ -62,7 +62,10 @@ export const AuthProvider = ({ children }) => {
   const isAdmin = user?.role === USER_ROLES.ADMIN;
   const isManager = user?.role === USER_ROLES.MANAGER;
   const isExecutive = user?.role === USER_ROLES.EXECUTIVE;
+  const isPartnerManager = user?.role === USER_ROLES.PARTNER_MANAGER;
+  const isPartnerUser = user?.role === USER_ROLES.PARTNER_USER;
   const isManagerOrAdmin = isAdmin || isManager;
+  const canManagePartners = isAdmin || isManager || isPartnerManager;
 
   const value = {
     user,
@@ -74,7 +77,10 @@ export const AuthProvider = ({ children }) => {
     isAdmin,
     isManager,
     isExecutive,
+    isPartnerManager,
+    isPartnerUser,
     isManagerOrAdmin,
+    canManagePartners,
     canAssignLeads: isManagerOrAdmin,
     canHandoverLeads: isManagerOrAdmin,
     canConvertLeads: isManagerOrAdmin,

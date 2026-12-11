@@ -57,6 +57,7 @@ import {
   AlertCircle,
   Check,
   X,
+  Handshake,
 } from 'lucide-react';
 
 const TARGET_CRM_FIELDS = [
@@ -169,7 +170,7 @@ const guessTargetField = (headerName) => {
 };
 
 export const Leads = () => {
-  const { user, canDeleteLeads, canHandoverLeads } = useAuth();
+  const { user, canDeleteLeads, canHandoverLeads, isPartnerUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -300,6 +301,7 @@ export const Leads = () => {
 
   // Fetch KPI Summary Data
   const fetchKpis = useCallback(async () => {
+    if (isPartnerUser) return;
     try {
       const res = await reportApi.getSummary();
       if (res?.data) {
@@ -308,7 +310,7 @@ export const Leads = () => {
     } catch {
       // Fallback will calculate from leads array
     }
-  }, []);
+  }, [isPartnerUser]);
 
   // Fetch Upcoming Follow-ups
   const fetchUpcomingFollowups = useCallback(async () => {
@@ -1068,31 +1070,35 @@ export const Leads = () => {
             <span>Schedule Follow-up</span>
           </button>
 
-          <button
-            type="button"
-            className="btn-quick-action"
-            onClick={() => setImportModalOpen(true)}
-            title="Import leads from CSV spreadsheet"
-          >
-            <UploadCloud size={15} />
-            <span>Import Leads</span>
-          </button>
+          {!isPartnerUser && (
+            <>
+              <button
+                type="button"
+                className="btn-quick-action"
+                onClick={() => setImportModalOpen(true)}
+                title="Import leads from CSV spreadsheet"
+              >
+                <UploadCloud size={15} />
+                <span>Import Leads</span>
+              </button>
 
-          <Link to="/pipeline" className="btn-quick-action" title="View visual Kanban board">
-            <Kanban size={15} />
-            <span>View Pipeline</span>
-          </Link>
+              <Link to="/pipeline" className="btn-quick-action" title="View visual Kanban board">
+                <Kanban size={15} />
+                <span>View Pipeline</span>
+              </Link>
 
-          <button
-            type="button"
-            className="btn-quick-action"
-            onClick={handleExportLeads}
-            disabled={exporting}
-            title="Download CSV export"
-          >
-            <Download size={15} />
-            <span>{exporting ? 'Exporting...' : 'Export Leads'}</span>
-          </button>
+              <button
+                type="button"
+                className="btn-quick-action"
+                onClick={handleExportLeads}
+                disabled={exporting}
+                title="Download CSV export"
+              >
+                <Download size={15} />
+                <span>{exporting ? 'Exporting...' : 'Export Leads'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1478,6 +1484,21 @@ export const Leads = () => {
                       <span className="lead-company-name">
                         {lead.company_name ? lead.company_name : 'Individual / No Company'}
                       </span>
+                      {lead.partner_name && (
+                        <span
+                          className="badge badge-success"
+                          style={{
+                            marginTop: '3px',
+                            fontSize: '0.67rem',
+                            padding: '1px 6px',
+                            width: 'fit-content',
+                          }}
+                          title={`Attributed Partner: ${lead.partner_name}`}
+                        >
+                          <Handshake size={10} />
+                          <span>{lead.partner_name}</span>
+                        </span>
+                      )}
                       {lead.products && lead.products.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '3px' }}>
                           {lead.products.slice(0, 2).map((p) => (

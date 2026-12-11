@@ -57,6 +57,7 @@ export const Settings = () => {
     user,
     isAdmin,
     isManager,
+    isPartnerUser,
     updateUserProfile,
     canManageSources,
     canManageStages,
@@ -67,15 +68,21 @@ export const Settings = () => {
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState(
-    tabParam || (canManageStages ? 'stages' : 'profile')
+    isPartnerUser ? 'profile' : (tabParam || (canManageStages ? 'stages' : 'profile'))
   );
   const [selectedStageForFields, setSelectedStageForFields] = useState(null);
 
   useEffect(() => {
+    if (isPartnerUser) {
+      if (activeTab !== 'profile') {
+        setActiveTab('profile');
+      }
+      return;
+    }
     if (tabParam) {
       setActiveTab(tabParam);
     }
-  }, [tabParam]);
+  }, [tabParam, isPartnerUser, activeTab]);
 
   const handleTabChange = (tabKey) => {
     setActiveTab(tabKey);
@@ -697,19 +704,21 @@ export const Settings = () => {
           </button>
         )}
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'telegram'}
-          className={`tab-btn ${activeTab === 'telegram' ? 'tab-btn-active' : ''}`}
-          onClick={() => {
-            setActiveTab('telegram');
-            setSearchParams({ tab: 'telegram' });
-          }}
-        >
-          <Send size={16} />
-          <span>Telegram Bot</span>
-        </button>
+        {!isPartnerUser && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'telegram'}
+            className={`tab-btn ${activeTab === 'telegram' ? 'tab-btn-active' : ''}`}
+            onClick={() => {
+              setActiveTab('telegram');
+              setSearchParams({ tab: 'telegram' });
+            }}
+          >
+            <Send size={16} />
+            <span>Telegram Bot</span>
+          </button>
+        )}
         </div>
         {canScrollRight && (
           <button
@@ -1769,7 +1778,7 @@ export const Settings = () => {
       )}
 
       {/* TAB: TELEGRAM BOT INTEGRATION */}
-      {activeTab === 'telegram' && (
+      {!isPartnerUser && activeTab === 'telegram' && (
         <TelegramManager />
       )}
     </div>

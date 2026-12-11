@@ -26,6 +26,7 @@ import {
   Package,
   Plus,
   Minus,
+  Handshake,
 } from 'lucide-react';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
 import { IcpOverviewCard } from './IcpOverviewCard';
@@ -44,6 +45,7 @@ export const HubSpotOverviewTab = ({
   onUpdateProductQuantity,
   onIcpCompleted,
   onLeadUpdated,
+  isPartnerUser = false,
 }) => {
   const [collapsedSections, setCollapsedSections] = useState({});
 
@@ -436,6 +438,18 @@ export const HubSpotOverviewTab = ({
                 </div>
               </div>
 
+              {lead.partner_name && (
+                <div className="hs-prop-row">
+                  <span className="hs-prop-label">Attributed Partner</span>
+                  <span className="hs-prop-value">
+                    <span className="badge badge-success" style={{ fontSize: '0.75rem' }}>
+                      <Handshake size={12} />
+                      <span>{lead.partner_name}</span>
+                    </span>
+                  </span>
+                </div>
+              )}
+
               <div className="form-grid-2">
                 <div className="hs-prop-row">
                   <span className="hs-prop-label">Current Stage</span>
@@ -749,27 +763,29 @@ export const HubSpotOverviewTab = ({
         </div>
 
         {/* AI Deal Intelligence */}
-        <div className="hs-card" style={{ background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.05), rgba(168, 85, 247, 0.05))', borderColor: 'rgba(168, 85, 247, 0.25)' }}>
-          <div className="hs-card-header">
-            <h3 className="hs-card-title" style={{ color: '#c084fc' }}>
-              <Sparkles size={16} color="#c084fc" />
-              <span>AI Deal Assistant</span>
-            </h3>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={onOpenAiSummary}
-              style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem' }}
-            >
-              <span>Analyze Deal</span>
-            </button>
+        {!isPartnerUser && (
+          <div className="hs-card" style={{ background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.05), rgba(168, 85, 247, 0.05))', borderColor: 'rgba(168, 85, 247, 0.25)' }}>
+            <div className="hs-card-header">
+              <h3 className="hs-card-title" style={{ color: '#c084fc' }}>
+                <Sparkles size={16} color="#c084fc" />
+                <span>AI Deal Assistant</span>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenAiSummary}
+                style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem' }}
+              >
+                <span>Analyze Deal</span>
+              </button>
+            </div>
+            <div className="hs-card-body">
+              <p style={{ fontSize: '0.8125rem', color: 'var(--text-dim)', margin: 0 }}>
+                Synthesize client notes, stage history, and objections into actionable deal strategies and next steps using Gemini AI.
+              </p>
+            </div>
           </div>
-          <div className="hs-card-body">
-            <p style={{ fontSize: '0.8125rem', color: 'var(--text-dim)', margin: 0 }}>
-              Synthesize client notes, stage history, and objections into actionable deal strategies and next steps using Gemini AI.
-            </p>
-          </div>
-        </div>
+        )}
 
         {/* Quick Follow-up Scheduler Card */}
         <div className="hs-card">

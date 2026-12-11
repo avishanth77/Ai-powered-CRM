@@ -329,13 +329,12 @@ export const Users = () => {
                       </td>
                       <td>
                         <span
-                          className={`badge ${
-                            u.role === 'ADMIN'
-                              ? 'badge-purple'
-                              : u.role === 'MANAGER'
+                          className={`badge ${u.role === 'ADMIN'
+                            ? 'badge-purple'
+                            : u.role === 'MANAGER'
                               ? 'badge-primary'
                               : 'badge-success'
-                          }`}
+                            }`}
                         >
                           <Shield size={12} />
                           {ROLE_LABELS[u.role] || u.role}
@@ -794,13 +793,12 @@ export const Users = () => {
                     {userToDelete.full_name || 'No Name Set'}
                   </span>
                   <span
-                    className={`badge ${
-                      userToDelete.role === 'ADMIN'
-                        ? 'badge-purple'
-                        : userToDelete.role === 'MANAGER'
+                    className={`badge ${userToDelete.role === 'ADMIN'
+                      ? 'badge-purple'
+                      : userToDelete.role === 'MANAGER'
                         ? 'badge-primary'
                         : 'badge-success'
-                    }`}
+                      }`}
                   >
                     <Shield size={12} />
                     {ROLE_LABELS[userToDelete.role] || userToDelete.role}

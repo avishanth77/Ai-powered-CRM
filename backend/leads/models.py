@@ -367,6 +367,14 @@ class Lead(models.Model):
         default=LeadType.INBOUND,
         blank=True
     )
+    partner = models.ForeignKey(
+        'partners.Partner',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='leads',
+        db_index=True
+    )
     previous_stage = models.ForeignKey(
         'LeadStage',
         on_delete=models.SET_NULL,
@@ -386,6 +394,7 @@ class Lead(models.Model):
             models.Index(fields=['pipeline']),
             models.Index(fields=['stage']),
             models.Index(fields=['assigned_to']),
+            models.Index(fields=['partner']),
             models.Index(fields=['created_at']),
         ]
 
@@ -1298,3 +1307,73 @@ class LeadFile(models.Model):
 
     def __str__(self):
         return f"{self.title or self.original_filename} ({self.category}) - Lead #{self.lead_id}"
+
+
+class WebsiteChatSession(models.Model):
+    """
+    Stores a website AI chatbot conversation transcript and AI metadata
+    attached to a CRM Lead (and optional Contact / Product).
+    """
+    session_id = models.CharField(max_length=128, db_index=True)
+    source = models.CharField(max_length=100, default='Website Chatbot', db_index=True)
+    lead = models.ForeignKey(
+        Lead,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='website_chat_sessions',
+        db_index=True,
+    )
+    contact = models.ForeignKey(
+        'contacts.Contact',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='website_chat_sessions',
+        db_index=True,
+    )
+    product = models.ForeignKey(
+        'products.Product',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='website_chat_sessions',
+        db_index=True,
+    )
+    visitor_name = models.CharField(max_length=150, blank=True, default='')
+    visitor_email = models.EmailField(blank=True, null=True, db_index=True)
+    visitor_phone = models.CharField(max_length=30, blank=True, default='', db_index=True)
+    visitor_company = models.CharField(max_length=150, blank=True, default='')
+    messages = models.JSONField(default=list, blank=True)
+    ai_summary = models.TextField(blank=True, default='')
+    detected_intent = models.CharField(max_length=255, blank=True, default='')
+    product_interest = models.CharField(max_length=255, blank=True, default='')
+    page_url = models.URLField(max_length=500, blank=True, default='')
+    metadata = models.JSONField(default=dict, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', '-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['product', 'session_id'],
+                condition=models.Q(product__isnull=False),
+                name='uniq_website_chat_product_session',
+            ),
+            models.UniqueConstraint(
+                fields=['source', 'session_id'],
+                condition=models.Q(product__isnull=True),
+                name='uniq_website_chat_source_session',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['lead', '-updated_at']),
+            models.Index(fields=['product', '-created_at']),
+        ]
+
+    def __str__(self):
+        target = f"Lead #{self.lead_id}" if self.lead_id else (f"Contact #{self.contact_id}" if self.contact_id else "Unlinked")
+        return f"{self.source} [{self.session_id}] -> {target}"

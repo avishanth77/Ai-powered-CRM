@@ -13,7 +13,7 @@ from leads.models import Lead, LeadSource, LeadStage, LeadHandover
 from customers.models import Customer
 from followups.models import FollowUp
 from accounts.models import User
-from accounts.permissions import IsManagerOrAdmin
+from accounts.permissions import IsManagerOrAdmin, IsNotPartnerUser
 
 class ReportSummaryView(APIView):
     """
@@ -23,7 +23,7 @@ class ReportSummaryView(APIView):
     - Admin & Manager: Organization/Team-wide
     - Executive: Own assigned leads and metrics
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     def get(self, request):
         user = request.user
@@ -466,7 +466,7 @@ class ReportPreviewView(APIView):
     Returns matched count, total expected sales value, average deal size,
     and a preview list of matching lead records for the export.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsNotPartnerUser]
 
     def get(self, request):
         user = request.user

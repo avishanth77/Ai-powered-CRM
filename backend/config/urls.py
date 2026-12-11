@@ -94,6 +94,7 @@ urlpatterns = [
     path('api/', include('ai.urls')),
     path('api/telegram/', include('telegram_bot.urls')),
     path('api/chat/', include('chat.urls')),
+    path('api/partners/', include('partners.urls')),
 ]
 
 if settings.DEBUG:

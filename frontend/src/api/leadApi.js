@@ -348,4 +348,9 @@ export const leadApi = {
     const response = await api.post(`/api/leads/${leadId}/auto-assign/`);
     return response.data;
   },
+
+  getWebsiteChats: async (leadId) => {
+    const response = await api.get(`/api/leads/${leadId}/website-chats/`);
+    return response.data;
+  },
 };

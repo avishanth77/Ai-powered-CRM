@@ -37,6 +37,11 @@ export const productApi = {
     return res.data?.data || res.data;
   },
 
+  regenerateChatbotSecret: async (id) => {
+    const res = await api.post(`/api/products/${id}/regenerate-chatbot-secret/`);
+    return res.data;
+  },
+
   // Lead Products (Line Items)
   getLeadProducts: async (leadId) => {
     const res = await api.get('/api/products/lead-products/', { params: { lead: leadId } });

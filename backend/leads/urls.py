@@ -11,6 +11,7 @@ from .views import (
 )
 from .views_comments import LeadCommentsView, InternalCommentDetailView
 from .views_public import PublicContactLeadView
+from .views_chatbot import WebsiteChatbotWebhookView
 
 router = DefaultRouter()
 router.register(r'sources', LeadSourceViewSet, basename='lead-source')
@@ -28,6 +29,7 @@ urlpatterns = [
     path('web-to-lead/', PublicContactLeadView.as_view(), name='web-to-lead'),
     path('public/contact/', PublicContactLeadView.as_view(), name='public-contact-lead'),
     path('public-contact/', PublicContactLeadView.as_view(), name='public-contact-alias'),
+    path('chatbot-webhook/', WebsiteChatbotWebhookView.as_view(), name='chatbot-webhook'),
 
     path('<int:lead_id>/comments/', LeadCommentsView.as_view(), name='lead-comments'),
     path('comments/<int:pk>/', InternalCommentDetailView.as_view(), name='comment-detail'),

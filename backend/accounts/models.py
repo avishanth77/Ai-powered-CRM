@@ -36,6 +36,8 @@ class User(AbstractUser):
         ADMIN = 'ADMIN', 'Admin / Mentor'
         MANAGER = 'MANAGER', 'Sales Manager'
         EXECUTIVE = 'EXECUTIVE', 'Sales Executive / Intern'
+        PARTNER_MANAGER = 'PARTNER_MANAGER', 'Partner Manager'
+        PARTNER_USER = 'PARTNER_USER', 'Partner User'
 
     email = models.EmailField('email address', unique=True, db_index=True)
     phone = models.CharField(max_length=25, blank=True, null=True, db_index=True)
@@ -75,6 +77,14 @@ class User(AbstractUser):
     @property
     def is_executive_role(self):
         return self.role == self.Role.EXECUTIVE
+
+    @property
+    def is_partner_manager_role(self):
+        return self.role == self.Role.PARTNER_MANAGER
+
+    @property
+    def is_partner_user_role(self):
+        return self.role == self.Role.PARTNER_USER
 
 
 class StaffTarget(models.Model):

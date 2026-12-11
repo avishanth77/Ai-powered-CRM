@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from .models import Lead, InternalComment, CommentMention
+from .permissions import can_access_lead, is_partner_user
 from .serializers_comments import (
     InternalCommentSerializer,
     InternalCommentCreateSerializer,
@@ -22,10 +23,11 @@ def check_lead_access(lead, user):
     """
     Ensures an executive can only interact with leads they are assigned to
     or created. Managers and Admins have access to all leads.
+    External PARTNER_USER accounts are always blocked from internal comments.
     """
-    if user.is_superuser or user.role in [User.Role.ADMIN, User.Role.MANAGER]:
-        return True
-    return (lead.assigned_to_id == user.id) or (lead.created_by_id == user.id)
+    if is_partner_user(user):
+        return False
+    return can_access_lead(user, lead)
 
 
 class LeadCommentsView(APIView):
@@ -36,6 +38,11 @@ class LeadCommentsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, lead_id):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users are not permitted to access internal comments.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         lead = get_object_or_404(Lead, id=lead_id)
         if not check_lead_access(lead, request.user):
             return Response(
@@ -56,6 +63,11 @@ class LeadCommentsView(APIView):
         }, status=status.HTTP_200_OK)
 
     def post(self, request, lead_id):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users are not permitted to access internal comments.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         lead = get_object_or_404(Lead, id=lead_id)
         if not check_lead_access(lead, request.user):
             return Response(
@@ -135,6 +147,11 @@ class InternalCommentDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def patch(self, request, pk):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users are not permitted to access internal comments.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         comment = get_object_or_404(InternalComment, id=pk)
         user = request.user
 
@@ -187,6 +204,11 @@ class InternalCommentDetailView(APIView):
         return Response(InternalCommentSerializer(full_comment).data, status=status.HTTP_200_OK)
 
     def delete(self, request, pk):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users are not permitted to access internal comments.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         comment = get_object_or_404(InternalComment, id=pk)
         user = request.user
 
@@ -213,8 +235,13 @@ class MentionSuggestionsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        if is_partner_user(request.user):
+            return Response(
+                {'success': False, 'message': 'Partner users are not permitted to access internal comment mentions.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         q = request.query_params.get('q', '').strip()
-        users_qs = User.objects.filter(is_active=True).exclude(id=request.user.id)
+        users_qs = User.objects.filter(is_active=True).exclude(role='PARTNER_USER').exclude(id=request.user.id)
 
         if q:
             users_qs = users_qs.filter(

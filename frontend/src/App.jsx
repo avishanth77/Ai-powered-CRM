@@ -30,6 +30,8 @@ import { Calendar } from './pages/Calendar';
 import { AiCenter } from './pages/AiCenter';
 import { AiCallSummaryPage } from './pages/AiCallSummaryPage';
 import { Chat } from './pages/Chat';
+import { Partners } from './pages/Partners';
+import { PartnerPortal } from './pages/PartnerPortal';
 import { Bot } from 'lucide-react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { NotFound } from './pages/NotFound';
@@ -51,9 +53,18 @@ import './styles/stage_tasks.css';
 import './styles/funnel.css';
 import './styles/targets.css';
 import './styles/chat.css';
+import './styles/partners.css';
 
+
+const INTERNAL_CRM_ROLES = ['ADMIN', 'MANAGER', 'EXECUTIVE', 'PARTNER_MANAGER'];
+
+const DefaultHomeRedirect = () => {
+  const { isPartnerUser } = useAuth();
+  return <Navigate to={isPartnerUser ? '/partner-portal' : '/dashboard'} replace />;
+};
 
 const AppLayout = () => {
+  const { isPartnerUser } = useAuth();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [overdueCount, setOverdueCount] = useState(0);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
@@ -96,7 +107,7 @@ const AppLayout = () => {
       </div>
 
       {/* Floating AI Assistant Trigger Button (Bottom Right) */}
-      {!aiDrawerOpen && (
+      {!isPartnerUser && !aiDrawerOpen && (
         <button
           type="button"
           className="floating-ai-trigger"
@@ -109,10 +120,12 @@ const AppLayout = () => {
       )}
 
       {/* Floating CRM AI Assistant Drawer */}
-      <AiAssistantDrawer
-        isOpen={aiDrawerOpen}
-        onClose={() => setAiDrawerOpen(false)}
-      />
+      {!isPartnerUser && (
+        <AiAssistantDrawer
+          isOpen={aiDrawerOpen}
+          onClose={() => setAiDrawerOpen(false)}
+        />
+      )}
     </div>
   );
 };
@@ -134,22 +147,94 @@ export default function App() {
                   </ProtectedRoute>
                 }
               >
-                <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<Dashboard />} />
+                <Route index element={<DefaultHomeRedirect />} />
+                <Route
+                  path="dashboard"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Dashboard />
+                    </RoleGuard>
+                  }
+                />
                 <Route path="leads" element={<Leads />} />
                 <Route path="leads/create" element={<LeadCreate />} />
                 <Route path="leads/:id" element={<LeadDetails />} />
                 <Route path="leads/:id/edit" element={<LeadEdit />} />
-                <Route path="contacts" element={<Contacts />} />
+                <Route
+                  path="contacts"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Contacts />
+                    </RoleGuard>
+                  }
+                />
                 <Route path="contact" element={<Navigate to="/contacts" replace />} />
-                <Route path="pipeline" element={<Pipeline />} />
-                <Route path="calendar" element={<Calendar />} />
+                <Route
+                  path="pipeline"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Pipeline />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="calendar"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Calendar />
+                    </RoleGuard>
+                  }
+                />
                 <Route path="follow-ups" element={<FollowUps />} />
-                <Route path="customers" element={<Customers />} />
-                <Route path="customers/:id" element={<CustomerDetails />} />
-                <Route path="file-center" element={<FileCenter />} />
+                <Route
+                  path="customers"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Customers />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="customers/:id"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <CustomerDetails />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="file-center"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <FileCenter />
+                    </RoleGuard>
+                  }
+                />
                 <Route path="files" element={<Navigate to="/file-center" replace />} />
-                <Route path="reports" element={<Reports />} />
+                <Route
+                  path="reports"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Reports />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="partners"
+                  element={
+                    <RoleGuard allowedRoles={['ADMIN', 'MANAGER', 'PARTNER_MANAGER']}>
+                      <Partners />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="partner-portal"
+                  element={
+                    <RoleGuard allowedRoles={['PARTNER_USER', 'ADMIN', 'MANAGER', 'PARTNER_MANAGER']}>
+                      <PartnerPortal />
+                    </RoleGuard>
+                  }
+                />
                 <Route
                   path="users"
                   element={
@@ -160,10 +245,38 @@ export default function App() {
                 />
                 <Route path="settings" element={<Settings />} />
                 <Route path="notifications" element={<Notifications />} />
-                <Route path="chat" element={<Chat />} />
-                <Route path="chat/:userId" element={<Chat />} />
-                <Route path="ai" element={<AiCenter />} />
-                <Route path="ai/call-summary" element={<AiCallSummaryPage />} />
+                <Route
+                  path="chat"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Chat />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="chat/:userId"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <Chat />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="ai"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <AiCenter />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="ai/call-summary"
+                  element={
+                    <RoleGuard allowedRoles={INTERNAL_CRM_ROLES}>
+                      <AiCallSummaryPage />
+                    </RoleGuard>
+                  }
+                />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>

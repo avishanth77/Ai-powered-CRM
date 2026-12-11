@@ -4,12 +4,16 @@ export const USER_ROLES = {
   ADMIN: 'ADMIN',
   MANAGER: 'MANAGER',
   EXECUTIVE: 'EXECUTIVE',
+  PARTNER_MANAGER: 'PARTNER_MANAGER',
+  PARTNER_USER: 'PARTNER_USER',
 };
 
 export const ROLE_LABELS = {
   ADMIN: 'Admin / Mentor',
   MANAGER: 'Sales Manager',
   EXECUTIVE: 'Sales Executive / Intern',
+  PARTNER_MANAGER: 'Partner Manager',
+  PARTNER_USER: 'Partner User',
 };
 
 export const LEAD_STATUS = {

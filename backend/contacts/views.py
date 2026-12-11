@@ -10,9 +10,10 @@ from rest_framework.response import Response
 
 from activity.models import ActivityLog
 from activity.services import log_activity
-from leads.models import Lead, LeadNote, LeadStage
-from leads.permissions import can_manage_leads, can_win_lead, is_won_stage
+from leads.models import Lead, LeadNote, LeadStage, Pipeline
+from leads.permissions import can_manage_leads, can_win_lead, get_user_partner_id, is_partner_user, is_won_stage
 from leads.services import execute_stage_task_automations
+from products.models import LeadProduct
 from .models import Contact
 from .serializers import ContactSerializer
 
@@ -22,17 +23,27 @@ def scope_contacts(queryset, user):
         return queryset.none()
     if can_manage_leads(user):
         return queryset
+    if is_partner_user(user):
+        partner_id = get_user_partner_id(user)
+        return queryset.filter(lead__partner_id=partner_id) if partner_id else queryset.none()
     return queryset.filter(Q(assigned_to=user) | Q(created_by=user))
 
 
 class ContactPermission(permissions.BasePermission):
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and request.user.is_active)
+        if not (request.user and request.user.is_authenticated and request.user.is_active):
+            return False
+        if is_partner_user(request.user):
+            return False
+        return True
 
     def has_object_permission(self, request, view, obj):
         user = request.user
         if can_manage_leads(user):
             return True
+        if is_partner_user(user):
+            partner_id = get_user_partner_id(user)
+            return bool(partner_id and request.method in permissions.SAFE_METHODS and obj.lead and obj.lead.partner_id == partner_id)
         is_owner = obj.assigned_to_id == user.id or obj.created_by_id == user.id
         if request.method == 'DELETE':
             return is_owner and obj.lead_id is None
@@ -153,6 +164,29 @@ class ContactViewSet(viewsets.ModelViewSet):
             contact.lead = lead
             contact.converted_at = timezone.now()
             contact.save(update_fields=['lead', 'converted_at', 'updated_at'])
+
+            chat_sessions = list(contact.website_chat_sessions.filter(lead__isnull=True).select_related('product'))
+            if chat_sessions:
+                contact.website_chat_sessions.filter(lead__isnull=True).update(lead=lead)
+                first_product = next((cs.product for cs in chat_sessions if cs.product and cs.product.is_active), None)
+                for cs in chat_sessions:
+                    if cs.product and cs.product.is_active:
+                        LeadProduct.objects.get_or_create(
+                            lead=lead,
+                            product=cs.product,
+                            defaults={'unit_price': cs.product.unit_price, 'quantity': 1},
+                        )
+                if not stage_id and first_product:
+                    custom_pipeline = Pipeline.get_for_product(first_product)
+                    if custom_pipeline and custom_pipeline.id != lead.pipeline_id:
+                        custom_stage = (
+                            LeadStage.objects.filter(pipeline=custom_pipeline, slug='new', is_active=True).first()
+                            or LeadStage.objects.filter(pipeline=custom_pipeline, is_active=True).order_by('display_order', 'id').first()
+                        )
+                        if custom_stage:
+                            lead.pipeline = custom_pipeline
+                            lead.stage = custom_stage
+                            lead.save(update_fields=['pipeline', 'stage', 'updated_at'])
 
         if lead.stage:
             execute_stage_task_automations(

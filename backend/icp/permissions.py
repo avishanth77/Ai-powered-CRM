@@ -40,9 +40,8 @@ class ICPQualificationPermission(BasePermission):
 
     @staticmethod
     def user_can_access_lead(user, lead):
-        if user.is_superuser or user.role in ['ADMIN', 'MANAGER']:
-            return True
-        return lead.assigned_to_id == user.id or lead.created_by_id == user.id
+        from leads.permissions import can_access_lead
+        return can_access_lead(user, lead)
 
     def has_object_permission(self, request, view, obj):
         if not (request.user and request.user.is_authenticated):
@@ -54,7 +53,5 @@ class ICPQualificationPermission(BasePermission):
 def visible_leads(user):
     """Lead queryset scoped the same way as LeadViewSet.get_queryset."""
     from leads.models import Lead
-    queryset = Lead.objects.all()
-    if user.is_superuser or user.role in ['ADMIN', 'MANAGER']:
-        return queryset
-    return queryset.filter(Q(assigned_to=user) | Q(created_by=user))
+    from leads.permissions import scope_leads
+    return scope_leads(Lead.objects.all(), user)
