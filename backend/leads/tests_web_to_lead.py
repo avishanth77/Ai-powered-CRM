@@ -222,3 +222,28 @@ class WebToLeadApiTests(TestCase):
         res = self.client.post('/api/leads/public/contact/', payload, format='json')
         self.assertEqual(res.status_code, status.HTTP_202_ACCEPTED)
         self.assertTrue(res.data['success'])
+
+    def test_repeat_submission_links_website_inquiry_to_existing_lead(self):
+        """Repeat web-to-lead submissions store WebsiteInquiry linked to the existing Lead."""
+        from leads.models import WebsiteInquiry
+        first = {
+            'name': 'Repeat Lead',
+            'email': 'repeat@example.com',
+            'message': 'First message',
+        }
+        res1 = self.client.post(self.url, first, format='json')
+        self.assertEqual(res1.status_code, status.HTTP_202_ACCEPTED)
+        lead = Lead.objects.get(email='repeat@example.com')
+
+        second = {
+            'name': 'Repeat Lead',
+            'email': 'repeat@example.com',
+            'subject': 'Follow up',
+            'message': 'Second message',
+        }
+        res2 = self.client.post(self.url, second, format='json')
+        self.assertEqual(res2.status_code, status.HTTP_202_ACCEPTED)
+        inquiry = WebsiteInquiry.objects.filter(email='repeat@example.com').order_by('-id').first()
+        self.assertIsNotNone(inquiry)
+        self.assertEqual(inquiry.lead_id, lead.id)
+        self.assertEqual(inquiry.kind, WebsiteInquiry.Kind.WEB_TO_LEAD_REPEAT)

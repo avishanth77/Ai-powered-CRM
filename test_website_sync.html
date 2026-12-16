@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>entaura.ai — Website Experience &amp; CRM Sync Simulator</title>
+  <style>
+    :root {
+      --bg: #07120d;
+      --surface: #0e2018;
+      --surface-2: #142a20;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f0fdf4;
+      --text-dim: #94a3b8;
+      --primary: #10b981;
+      --primary-2: #059669;
+      --accent: #38bdf8;
+      --danger: #f43f5e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    body {
+      background: radial-gradient(circle at top left, #102a1e 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 1fr 440px;
+    }
+
+    @media (max-width: 1080px) {
+      body {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Left: Interactive entaura.ai Website Simulator */
+    .site {
+      padding: 1.5rem 2rem 5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.75rem;
+      overflow-x: hidden;
+    }
+
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-weight: 800;
+      font-size: 1.2rem;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #052e16;
+      font-weight: 900;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.15rem;
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      flex-wrap: wrap;
+    }
+
+    .nav-links span {
+      cursor: pointer;
+    }
+
+    .nav-links span.active {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .hero {
+      max-width: 720px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .pill {
+      width: fit-content;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .hero h1 {
+      font-size: 2rem;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      color: var(--text-dim);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+
+    .products-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .prod-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+
+    .prod-card:hover {
+      border-color: rgba(16, 185, 129, 0.5);
+      transform: translateY(-2px);
+    }
+
+    .prod-card.selected {
+      border-color: var(--primary);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .prod-name {
+      font-weight: 700;
+      font-size: 0.95rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .prod-desc {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      line-height: 1.4;
+    }
+
+    .panel-tabs {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      padding: 0.48rem 0.9rem;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #052e16;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.7rem;
+    }
+
+    @media (max-width: 640px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    label {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--text-dim);
+      margin-bottom: 0.25rem;
+      font-weight: 600;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 0.5rem 0.7rem;
+      font-size: 0.83rem;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--primary);
+    }
+
+    button {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.82rem;
+      padding: 0.55rem 0.9rem;
+      color: var(--text);
+      background: var(--surface-2);
+    }
+
+    button:hover {
+      filter: brightness(1.1);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border: none;
+      color: #052e16;
+    }
+
+    .chat-window {
+      background: #060e0a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+      height: 230px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .msg {
+      max-width: 82%;
+      padding: 0.55rem 0.8rem;
+      border-radius: 10px;
+      font-size: 0.83rem;
+      line-height: 1.4;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .msg.visitor {
+      align-self: flex-end;
+      background: var(--primary);
+      color: #052e16;
+      font-weight: 500;
+    }
+
+    .chips {
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      font-size: 0.76rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    /* Right: CRM Website Sync Inspector */
+    .inspector {
+      background: #091610;
+      border-left: 1px solid var(--border);
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      overflow-y: auto;
+    }
+
+    .badge {
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+    .badge.ok { background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7; }
+    .badge.err { background: rgba(244,63,94,0.16); border: 1px solid rgba(244,63,94,0.4); color: #fda4af; }
+
+    pre {
+      background: #050b08;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem;
+      font-size: 0.73rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 250px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    code {
+      background: var(--surface-2);
+      padding: 0.1rem 0.3rem;
+      border-radius: 4px;
+      color: #6ee7b7;
+    }
+  </style>
+</head>
+<body>
+  <!-- LEFT: Interactive entaura.ai Website Simulator -->
+  <main class="site">
+    <nav class="nav">
+      <div class="brand">
+        <div class="brand-mark">e</div>
+        <span>entaura.ai</span>
+      </div>
+      <div class="nav-links">
+        <span class="active" onclick="visitPage('/')">Overview</span>
+        <span onclick="visitPage('/ask')">Ask</span>
+        <span onclick="visitPage('/insight')">Insight</span>
+        <span onclick="visitPage('/watch')">Watch</span>
+        <span onclick="visitPage('/actions')">Actions</span>
+        <span onclick="visitPage('/pricing')">Pricing</span>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <span class="pill">Interactive entaura.ai Simulator → CRM Website Sync</span>
+      <h1>Turn business data into answers, insights, alerts, and actions.</h1>
+      <p>Click products below to record <code>products_viewed</code> &amp; <code>products_interest</code>, then chat with the assistant, book a demo, or submit the contact form.</p>
+    </section>
+
+    <!-- 4 Real entaura.ai Products -->
+    <section class="products-grid">
+      <div class="prod-card selected" data-code="ask" onclick="toggleProduct('ask', this)">
+        <div class="prod-name"><span>Ask</span><span class="badge ok">ask</span></div>
+        <div class="prod-desc">Ask plain-English questions over your business data.</div>
+      </div>
+      <div class="prod-card selected" data-code="insight" onclick="toggleProduct('insight', this)">
+        <div class="prod-name"><span>Insight</span><span class="badge ok">insight</span></div>
+        <div class="prod-desc">Automated weekly KPIs &amp; SQL/Tally/Excel synthesis.</div>
+      </div>
+      <div class="prod-card" data-code="watch" onclick="toggleProduct('watch', this)">
+        <div class="prod-name"><span>Watch</span><span class="badge" style="border:1px solid var(--border);">watch</span></div>
+        <div class="prod-desc">Anomaly detection &amp; proactive operational alerts.</div>
+      </div>
+      <div class="prod-card" data-code="actions" onclick="toggleProduct('actions', this)">
+        <div class="prod-name"><span>Actions</span><span class="badge" style="border:1px solid var(--border);">actions</span></div>
+        <div class="prod-desc">Trigger workflows and approvals directly from insights.</div>
+      </div>
+    </section>
+
+    <!-- Website Action Tabs -->
+    <div class="panel-tabs">
+      <button type="button" class="tab-btn active" onclick="switchActionTab('chat', this)">AI Chat Assistant</button>
+      <button type="button" class="tab-btn" onclick="switchActionTab('demo', this)">Book a Demo</button>
+      <button type="button" class="tab-btn" onclick="switchActionTab('contact', this)">Contact Form</button>
+      <button type="button" class="tab-btn" onclick="switchActionTab('calendar', this)">Calendar Booking</button>
+    </div>
+
+    <!-- Tab: AI Chat Assistant -->
+    <section id="tab-chat" class="card">
+      <div class="chips">
+        <span class="chip" onclick="quickChat('Can Insight read our SQL Server and Tally data?')">SQL Server &amp; Tally?</span>
+        <span class="chip" onclick="quickChat('We have 25 people and want weekly sales numbers.')">25 people · Weekly sales</span>
+        <span class="chip" onclick="quickChat('Do you support cloud hosting in UK/EU?')">Cloud hosting (UK/EU)</span>
+      </div>
+      <div id="chat-window" class="chat-window"></div>
+      <div style="display:flex; gap:0.5rem;">
+        <input id="chat-input" placeholder="Ask entaura.ai a question..." onkeydown="if(event.key==='Enter') sendChat()" />
+        <button type="button" class="btn-primary" onclick="sendChat()">Ask</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="ca_tools">chat_answers.tools</label>
+          <input id="ca_tools" value="Tally, Excel, SQL Server" oninput="updatePreview()" />
+        </div>
+        <div>
+          <label for="ca_goal">chat_answers.goal</label>
+          <input id="ca_goal" value="Weekly sales numbers" oninput="updatePreview()" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Book a Demo / Contact / Calendar -->
+    <section id="tab-form" class="card" style="display:none;">
+      <div class="grid-2">
+        <div>
+          <label for="v_name">Your Name</label>
+          <input id="v_name" value="Aarav Sharma" oninput="updatePreview()" />
+        </div>
+        <div>
+          <label for="v_email">Work Email</label>
+          <input id="v_email" value="aarav@example.com" oninput="updatePreview()" />
+        </div>
+        <div>
+          <label for="v_phone">Phone</label>
+          <input id="v_phone" value="+44 20 0000 0000" oninput="updatePreview()" />
+        </div>
+        <div>
+          <label for="v_company">Company</label>
+          <input id="v_company" value="Example Ltd" oninput="updatePreview()" />
+        </div>
+        <div>
+          <label for="v_size">Business Size</label>
+          <select id="v_size" onchange="updatePreview()">
+            <option value="11–50 people">11–50 people</option>
+            <option value="1–10 people">1–10 people</option>
+            <option value="51–200 people">51–200 people</option>
+            <option value="201–1,000 people">201–1,000 people</option>
+            <option value="More than 1,000">More than 1,000</option>
+          </select>
+        </div>
+        <div>
+          <label for="v_country">Country</label>
+          <input id="v_country" value="United Kingdom" oninput="updatePreview()" />
+        </div>
+      </div>
+      <div>
+        <label for="v_message">Message / Requirements</label>
+        <textarea id="v_message" rows="2" oninput="updatePreview()">We want a live demo of Insight and Ask for our sales team.</textarea>
+      </div>
+      <div style="display:flex; gap:1rem; flex-wrap:wrap; font-size:0.82rem;">
+        <label style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; cursor:pointer;">
+          <input type="checkbox" id="v_verified" checked style="width:auto;" onchange="updatePreview()" />
+          <span>email_verified (Google Sign-In)</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; cursor:pointer;">
+          <input type="checkbox" id="v_whatsapp" style="width:auto;" onchange="updatePreview()" />
+          <span>whatsapp_ok</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; cursor:pointer;">
+          <input type="checkbox" id="v_updates" style="width:auto;" onchange="updatePreview()" />
+          <span>updates_opt_in</span>
+        </label>
+      </div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn-primary" onclick="submitWebsiteAction()">Submit &amp; Queue Enquiry</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- RIGHT: Website Sync Connection & Inspector -->
+  <aside class="inspector">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-weight:700;">CRM Website Sync</div>
+        <div style="font-size:0.74rem; color:var(--text-dim);"><code>POST /api/leads/website-sync/</code></div>
+      </div>
+      <span id="status-badge" class="badge" style="display:none;"></span>
+    </div>
+
+    <div class="card">
+      <div>
+        <label for="sync_url">Sync Endpoint URL</label>
+        <input id="sync_url" type="url" value="http://127.0.0.1:8000/api/leads/website-sync/" oninput="saveCfg()" />
+      </div>
+      <div>
+        <label for="sync_secret">Sync Secret (<code>X-Webhook-Secret</code>)</label>
+        <input id="sync_secret" type="text" placeholder="Paste ent_wsync_... from Settings → Website Sync" oninput="saveCfg()" />
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="sync_mode">Mode</label>
+          <select id="sync_mode" onchange="updatePreview()">
+            <option value="live">live</option>
+            <option value="test">test</option>
+            <option value="history">history</option>
+          </select>
+        </div>
+        <div>
+          <label for="classification">Classification</label>
+          <select id="classification" onchange="updatePreview()">
+            <option value="unclassified">unclassified</option>
+            <option value="genuine">genuine</option>
+            <option value="internal">internal</option>
+            <option value="test">test</option>
+            <option value="spam">spam</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.8rem;">
+        <label style="display:inline-flex; align-items:center; gap:0.35rem; margin:0; cursor:pointer;">
+          <input type="checkbox" id="dry_run" style="width:auto;" />
+          <span>?dry_run=1</span>
+        </label>
+        <button type="button" onclick="resetVisitor()">New Visitor Session</button>
+      </div>
+      <button type="button" id="send-btn" class="btn-primary" onclick="sendToCRM()">Push Sync Batch to CRM</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-size:0.84rem;">Last CRM Response</strong>
+        <span id="resp-time" style="font-size:0.72rem; color:var(--text-dim);"></span>
+      </div>
+      <pre id="resp-out">Interact on the left, then click "Copy PowerShell" (or "Push Sync Batch to CRM").</pre>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+        <strong style="font-size:0.84rem;">Live Sync Payload</strong>
+        <div style="display:flex; gap:0.4rem;">
+          <button type="button" onclick="copyPowerShell()">Copy PowerShell</button>
+          <button type="button" onclick="copyCurl()">Copy cURL</button>
+        </div>
+      </div>
+      <pre id="payload-preview"></pre>
+    </div>
+  </aside>
+
+  <script>
+    const STORAGE_KEY = "entaura_sim_sync_v1";
+    let state = {
+      website_lead_id: "",
+      currentPage: "/",
+      activeActionTab: "chat",
+      firstCapture: "chat",
+      productsInterest: ["ask", "insight"],
+      productsViewed: ["ask", "insight"],
+      question: "Can Insight read our SQL Server?",
+      enquiries: [],
+      activities: [],
+      chatLog: [],
+    };
+
+    function uuidv4() {
+      if (crypto?.randomUUID) return crypto.randomUUID();
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+      });
+    }
+
+    function saveCfg() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        url: document.getElementById("sync_url").value.trim(),
+        secret: document.getElementById("sync_secret").value.trim(),
+      }));
+    }
+
+    function loadCfg() {
+      try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (s.url) document.getElementById("sync_url").value = s.url;
+        if (s.secret) document.getElementById("sync_secret").value = s.secret;
+      } catch (_) {}
+    }
+
+    function resetVisitor() {
+      state.website_lead_id = uuidv4();
+      state.enquiries = [];
+      state.activities = [{
+        external_id: "act_" + Date.now(),
+        kind: "chat_answer",
+        occurred_at: new Date().toISOString(),
+      }];
+      state.chatLog = [
+        { role: "bot", text: "Hi! Welcome to entaura.ai. Ask anything about Ask, Insight, Watch, or Actions." },
+      ];
+      renderChat();
+      updatePreview();
+    }
+
+    function visitPage(path) {
+      state.currentPage = path;
+      document.querySelectorAll(".nav-links span").forEach((el) => {
+        el.classList.toggle("active", el.textContent.toLowerCase().includes(path.replace("/", "") || "overview"));
+      });
+      const code = path.replace("/", "");
+      if (["ask", "insight", "watch", "actions"].includes(code) && !state.productsViewed.includes(code)) {
+        state.productsViewed.push(code);
+      }
+      updatePreview();
+    }
+
+    function toggleProduct(code, card) {
+      if (!state.productsViewed.includes(code)) state.productsViewed.push(code);
+      const idx = state.productsInterest.indexOf(code);
+      if (idx >= 0) {
+        state.productsInterest.splice(idx, 1);
+        card.classList.remove("selected");
+      } else {
+        state.productsInterest.push(code);
+        card.classList.add("selected");
+      }
+      updatePreview();
+    }
+
+    function switchActionTab(tab, btn) {
+      state.activeActionTab = tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-chat").style.display = tab === "chat" ? "flex" : "none";
+      document.getElementById("tab-form").style.display = tab === "chat" ? "none" : "flex";
+    }
+
+    function quickChat(text) {
+      document.getElementById("chat-input").value = text;
+      sendChat();
+    }
+
+    function sendChat() {
+      const inp = document.getElementById("chat-input");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      state.question = text;
+      state.chatLog.push({ role: "visitor", text });
+      state.chatLog.push({ role: "bot", text: "Got it! We can connect SQL Server, Tally, and Excel into Insight & Ask. Would you like to book a demo?" });
+      renderChat();
+      updatePreview();
+    }
+
+    function renderChat() {
+      const win = document.getElementById("chat-window");
+      win.innerHTML = state.chatLog.map((m) => `<div class="msg ${m.role}">${m.text.replace(/</g, "&lt;")}</div>`).join("");
+      win.scrollTop = win.scrollHeight;
+    }
+
+    function submitWebsiteAction() {
+      const kindMap = { demo: "demo_request", contact: "contact_enquiry", calendar: "calendar_booking" };
+      const kind = kindMap[state.activeActionTab] || "demo_request";
+      state.firstCapture = state.activeActionTab === "contact" ? "contact" : state.activeActionTab === "calendar" ? "calendar" : "demo";
+      const now = new Date().toISOString();
+      state.enquiries.push({
+        external_id: "enq:" + Math.random().toString(36).slice(2, 10),
+        kind,
+        occurred_at: now,
+        products: [...state.productsInterest],
+        interests: ["Analytics"],
+        message: document.getElementById("v_message").value.trim(),
+        page: state.currentPage,
+        meeting_at: kind === "calendar_booking" ? new Date(Date.now() + 86400000).toISOString() : null,
+        touch: { channel: "Direct", landing_page: state.currentPage },
+      });
+      setBadge(true, `Queued ${kind}`);
+      updatePreview();
+    }
+
+    function buildEnvelope() {
+      const now = new Date().toISOString();
+      const tools = document.getElementById("ca_tools").value.trim();
+      const goal = document.getElementById("ca_goal").value.trim();
+      const chatAnswers = {};
+      if (tools) chatAnswers.tools = tools;
+      if (goal) chatAnswers.goal = goal;
+
+      return {
+        sent_at: now,
+        mode: document.getElementById("sync_mode").value,
+        people: [{
+          website_lead_id: state.website_lead_id,
+          updated_at: now,
+          deleted: false,
+          name: document.getElementById("v_name").value.trim(),
+          email: document.getElementById("v_email").value.trim(),
+          phone: document.getElementById("v_phone").value.trim(),
+          company: document.getElementById("v_company").value.trim(),
+          vertical: "Retail",
+          business_size: document.getElementById("v_size").value,
+          country: document.getElementById("v_country").value.trim(),
+          country_source: "phone",
+          time_zone: "Europe/London",
+          classification: document.getElementById("classification").value,
+          email_verified: document.getElementById("v_verified").checked,
+          auth_method: document.getElementById("v_verified").checked ? "google" : "email",
+          first_capture_method: state.firstCapture,
+          last_capture_method: state.firstCapture,
+          first_touch: {
+            at: now,
+            channel: "Paid search",
+            utm_source: "google",
+            utm_medium: "cpc",
+            utm_campaign: "entaura-launch",
+            click_id: true,
+            landing_page: state.currentPage,
+          },
+          latest_touch: {
+            at: now,
+            channel: "Direct",
+            click_id: false,
+            landing_page: state.currentPage,
+          },
+          products_interest: [...state.productsInterest],
+          products_viewed: [...state.productsViewed],
+          chat_answers: chatAnswers,
+          question: state.question,
+          updates_opt_in: document.getElementById("v_updates").checked,
+          whatsapp_ok: document.getElementById("v_whatsapp").checked,
+          submissions: Math.max(1, state.enquiries.length),
+          sign_in_count: 1,
+          created_at: now,
+          last_activity_at: now,
+          enquiries: state.enquiries,
+          activities: state.activities,
+        }],
+      };
+    }
+
+    function targetUrl() {
+      const u = document.getElementById("sync_url").value.trim();
+      return document.getElementById("dry_run").checked ? `${u}${u.includes("?") ? "&" : "?"}dry_run=1` : u;
+    }
+
+    function updatePreview() {
+      document.getElementById("payload-preview").textContent = JSON.stringify(buildEnvelope(), null, 2);
+    }
+
+    function setBadge(ok, text) {
+      const b = document.getElementById("status-badge");
+      b.style.display = "inline-block";
+      b.className = "badge " + (ok ? "ok" : "err");
+      b.textContent = text;
+    }
+
+    async function sendToCRM() {
+      const secret = document.getElementById("sync_secret").value.trim();
+      const out = document.getElementById("resp-out");
+      if (!secret) {
+        setBadge(false, "Missing Secret");
+        out.textContent = "Paste your ent_wsync_... secret from Settings -> Website Sync.";
+        return;
+      }
+      const t0 = performance.now();
+      try {
+        const res = await fetch(targetUrl(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Webhook-Secret": secret },
+          body: JSON.stringify(buildEnvelope()),
+        });
+        document.getElementById("resp-time").textContent = `${Math.round(performance.now() - t0)} ms • HTTP ${res.status}`;
+        const text = await res.text();
+        try { out.textContent = JSON.stringify(JSON.parse(text), null, 2); } catch { out.textContent = text; }
+        setBadge(res.ok, res.ok ? `Synced (${res.status})` : `Error (${res.status})`);
+      } catch (err) {
+        setBadge(false, "CORS Blocked");
+        out.textContent = `${err}\n\n/api/leads/website-sync/ is server-to-server (no CORS). Click "Copy PowerShell" and run it in PowerShell.`;
+      }
+    }
+
+    function copyPowerShell() {
+      const secret = document.getElementById("sync_secret").value.trim() || "YOUR_ENT_WSYNC_SECRET";
+      const json = JSON.stringify(buildEnvelope(), null, 2).replace(/'/g, "''");
+      const ps = `$headers = @{\n  "Content-Type" = "application/json"\n  "X-Webhook-Secret" = "${secret}"\n}\n$body = @'\n${json}\n'@\nInvoke-RestMethod -Uri "${targetUrl()}" -Method Post -Headers $headers -Body $body | ConvertTo-Json -Depth 6`;
+      navigator.clipboard.writeText(ps);
+      setBadge(true, "PowerShell Copied");
+    }
+
+    function copyCurl() {
+      const secret = document.getElementById("sync_secret").value.trim() || "YOUR_ENT_WSYNC_SECRET";
+      const curl = `curl -X POST "${targetUrl()}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Webhook-Secret: ${secret}" \\\n  -d '${JSON.stringify(buildEnvelope(), null, 2)}'`;
+      navigator.clipboard.writeText(curl);
+      setBadge(true, "cURL Copied");
+    }
+
+    loadCfg();
+    resetVisitor();
+  </script>
+</body>
+</html>

@@ -135,6 +135,7 @@ class PublicContactLeadView(APIView):
 
         if existing_lead:
             WebsiteInquiry.objects.create(
+                lead=existing_lead,
                 name=name, email=email, phone=phone, company_name=company_name,
                 subject=subject, message=message,
             )

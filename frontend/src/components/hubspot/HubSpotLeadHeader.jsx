@@ -23,10 +23,11 @@ import {
   RotateCcw,
   Package,
   Handshake,
+  Globe,
 } from 'lucide-react';
 import { PriorityBadge } from '../PriorityBadge';
 import { StatusBadge } from '../StatusBadge';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, formatDate } from '../../utils/formatters';
 
 export const HubSpotLeadHeader = ({
   lead,
@@ -333,6 +334,20 @@ export const HubSpotLeadHeader = ({
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                     <User size={13} className="text-dim" />
                     <span>Owner: <strong>{lead.assigned_to_details.full_name || lead.assigned_to_details.email}</strong></span>
+                  </span>
+                </>
+              )}
+              {lead.website_summary && (
+                <>
+                  <span className="hs-subtitle-divider">•</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--primary)' }}>
+                    <Globe size={13} />
+                    <span>
+                      From entaura.ai
+                      {lead.website_summary.first_capture_method ? ` · ${lead.website_summary.first_capture_method}` : ''}
+                      {lead.website_summary.first_channel ? ` · ${lead.website_summary.first_channel}` : ''}
+                      {lead.website_summary.website_created_at ? ` · ${formatDate(lead.website_summary.website_created_at)}` : ''}
+                    </span>
                   </span>
                 </>
               )}

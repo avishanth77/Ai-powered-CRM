@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from leads.permissions import can_manage_leads
+from leads.permissions import can_manage_leads, is_partner_user
 from .models import Contact
 
 
@@ -12,7 +12,7 @@ class ContactSerializer(serializers.ModelSerializer):
     assigned_to_name = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     is_converted = serializers.SerializerMethodField()
-    website_chat_count = serializers.SerializerMethodField()
+    website_profile_summary = serializers.SerializerMethodField()
 
     class Meta:
         model = Contact
@@ -31,7 +31,7 @@ class ContactSerializer(serializers.ModelSerializer):
             'lead_stage_color',
             'lead_status',
             'is_converted',
-            'website_chat_count',
+            'website_profile_summary',
             'converted_at',
             'assigned_to',
             'assigned_to_name',
@@ -45,8 +45,24 @@ class ContactSerializer(serializers.ModelSerializer):
     def get_is_converted(self, obj):
         return bool(obj.lead_id)
 
-    def get_website_chat_count(self, obj):
-        return obj.website_chat_sessions.count()
+    def get_website_profile_summary(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if is_partner_user(user):
+            return None
+        prof = getattr(obj, 'website_profile', None)
+        if not prof:
+            return None
+        first_inq = prof.inquiries.order_by('occurred_at', 'created_at').first()
+        return {
+            'classification': prof.classification,
+            'first_capture_method': prof.first_capture_method,
+            'last_capture_method': prof.last_capture_method,
+            'first_channel': prof.first_channel,
+            'products_interest': prof.products_interest,
+            'first_message': first_inq.message if first_inq else '',
+            'last_activity_at': prof.last_activity_at,
+        }
 
     def get_assigned_to_name(self, obj):
         if not obj.assigned_to:

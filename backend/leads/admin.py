@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import WebsiteInquiry
+from .models import WebsiteInquiry, WebsiteProfile
 from .models import LeadSource, Pipeline, LeadStage, Lead, LeadNote, LeadHandover
 
 class LeadNoteInline(admin.TabularInline):
@@ -50,11 +50,37 @@ class LeadNoteAdmin(admin.ModelAdmin):
 
 
 
-@admin.register(WebsiteInquiry)
-class WebsiteInquiryAdmin(admin.ModelAdmin):
-    list_display = ('created_at', 'name', 'email', 'subject')
-    ordering = ('-created_at',)
-    readonly_fields = ('created_at', 'name', 'email', 'phone', 'company_name', 'subject', 'message')
+@admin.register(WebsiteProfile)
+class WebsiteProfileAdmin(admin.ModelAdmin):
+    list_display = ('website_lead_id', 'contact', 'lead', 'classification', 'first_channel', 'last_activity_at', 'synced_at')
+    list_filter = ('classification', 'email_verified', 'updates_opt_in', 'whatsapp_ok')
+    search_fields = ('website_lead_id', 'contact__email', 'contact__name', 'first_utm_campaign')
+    ordering = ('-website_updated_at',)
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields]
 
     def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(WebsiteInquiry)
+class WebsiteInquiryAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'kind', 'name', 'email', 'subject', 'lead', 'handled')
+    list_filter = ('kind', 'handled', 'website_status')
+    ordering = ('-created_at',)
+    readonly_fields = (
+        'created_at', 'external_id', 'kind', 'profile', 'contact', 'lead',
+        'name', 'email', 'phone', 'company_name', 'subject', 'message',
+        'interests', 'products', 'page_url', 'touch', 'website_status',
+        'meeting_at', 'handled', 'handled_by', 'handled_at', 'occurred_at',
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False

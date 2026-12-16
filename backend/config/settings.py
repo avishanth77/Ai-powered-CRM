@@ -219,7 +219,7 @@ REST_FRAMEWORK = {
         'user': '600/min',
         'ai': '30/min',
         'public_contact': '5/min',
-        'chatbot_webhook': '120/min',
+        'website_sync': '60/min',
         'login': '10/min',
         'password_reset': '5/min',
     },
@@ -337,4 +337,28 @@ if ENABLE_TELEGRAM and (
     or TELEGRAM_WEBHOOK_SECRET == 'crm_lite_telegram_secret_2026'
 ):
     raise ImproperlyConfigured('Telegram requires a bot token and a fresh 32-256 character webhook secret using letters, numbers, _ or -.')
+
+# ==============================================================================
+# WEBSITE LEAD SYNC (entaura.ai)
+# ==============================================================================
+WEBSITE_SYNC_MAX_BATCH = int(os.getenv('WEBSITE_SYNC_MAX_BATCH', '50'))
+WEBSITE_SYNC_GO_LIVE_DATE = os.getenv('WEBSITE_SYNC_GO_LIVE_DATE', '').strip()
+WEBSITE_SYNC_PUBLIC_EMAIL_DOMAINS = [
+    d.strip().lower()
+    for d in os.getenv(
+        'WEBSITE_SYNC_PUBLIC_EMAIL_DOMAINS',
+        'gmail.com,googlemail.com,outlook.com,hotmail.com,live.com,yahoo.com,icloud.com,me.com,proton.me,protonmail.com,aol.com',
+    ).split(',')
+    if d.strip()
+]
+WEBSITE_SYNC_LEAD_KINDS = [
+    k.strip()
+    for k in os.getenv(
+        'WEBSITE_SYNC_LEAD_KINDS',
+        'contact_enquiry,demo_request,calendar_booking',
+    ).split(',')
+    if k.strip()
+]
+WEBSITE_SYNC_CREATE_LEAD_FOR_GENUINE = os.getenv('WEBSITE_SYNC_CREATE_LEAD_FOR_GENUINE', 'true').lower() in ('true', '1', 't')
+WEBSITE_DASHBOARD_URL = os.getenv('WEBSITE_DASHBOARD_URL', 'https://entaura.ai/dashboard')
 

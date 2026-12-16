@@ -17,7 +17,6 @@ from .models import (
     CustomPropertyValue,
     LeadAssignmentConfig,
     LeadAssignmentRule,
-    WebsiteChatSession,
 )
 from accounts.serializers import UserSerializer
 from .permissions import can_manage_leads, can_win_lead, get_user_partner_id, is_partner_user, is_won_stage
@@ -403,6 +402,30 @@ class LeadHandoverRequestSerializer(serializers.Serializer):
         return target_user
 
 
+def _build_website_summary(obj, request):
+    user = getattr(request, 'user', None)
+    if is_partner_user(user):
+        return None
+    profiles = list(obj.website_profiles.all())
+    if not profiles:
+        return None
+    prof = profiles[0]
+    return {
+        'website_lead_id': str(prof.website_lead_id),
+        'classification': prof.classification,
+        'first_capture_method': prof.first_capture_method,
+        'last_capture_method': prof.last_capture_method,
+        'first_channel': prof.first_channel,
+        'first_utm_campaign': prof.first_utm_campaign,
+        'latest_channel': prof.latest_channel,
+        'website_created_at': prof.website_created_at,
+        'last_activity_at': prof.last_activity_at,
+        'whatsapp_ok': prof.whatsapp_ok,
+        'updates_opt_in': prof.updates_opt_in,
+        'website_deleted_flag': obj.website_deleted_flag,
+    }
+
+
 class LeadListSerializer(serializers.ModelSerializer):
     source_name = serializers.CharField(source='source.name', read_only=True)
     pipeline_name = serializers.CharField(source='pipeline.name', read_only=True, default=None)
@@ -420,12 +443,13 @@ class LeadListSerializer(serializers.ModelSerializer):
     weighted_value = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     products = serializers.SerializerMethodField(read_only=True)
     product_ids = serializers.SerializerMethodField(read_only=True)
+    website_summary = serializers.SerializerMethodField(read_only=True)
+
+    def get_website_summary(self, obj):
+        return _build_website_summary(obj, self.context.get('request'))
 
     def get_stage_task_summary(self, obj):
         return obj.get_stage_task_summary()
-
-    def get_website_chat_count(self, obj):
-        return obj.website_chat_sessions.count()
 
     def get_products(self, obj):
         return [
@@ -495,6 +519,7 @@ class LeadListSerializer(serializers.ModelSerializer):
             'win_probability_override',
             'products',
             'product_ids',
+            'website_summary',
         ]
 
     def to_representation(self, instance):
@@ -528,9 +553,16 @@ class LeadDetailSerializer(serializers.ModelSerializer):
     weighted_value = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     products = serializers.SerializerMethodField(read_only=True)
     product_ids = serializers.SerializerMethodField(read_only=True)
-    website_chat_count = serializers.SerializerMethodField(read_only=True)
+    website_summary = serializers.SerializerMethodField(read_only=True)
+
+    def get_website_summary(self, obj):
+        return _build_website_summary(obj, self.context.get('request'))
+    website_summary = serializers.SerializerMethodField(read_only=True)
     custom_properties = serializers.SerializerMethodField(read_only=True)
     stage_custom_properties = serializers.SerializerMethodField(read_only=True)
+
+    def get_website_summary(self, obj):
+        return _build_website_summary(obj, self.context.get('request'))
 
     def get_custom_properties(self, obj):
         defs = CustomPropertyDefinition.objects.filter(is_active=True).order_by('section', 'display_order', 'id')
@@ -613,9 +645,6 @@ class LeadDetailSerializer(serializers.ModelSerializer):
     def get_stage_task_summary(self, obj):
         return obj.get_stage_task_summary()
 
-    def get_website_chat_count(self, obj):
-        return obj.website_chat_sessions.count()
-
     class Meta:
         model = Lead
         fields = [
@@ -690,7 +719,7 @@ class LeadDetailSerializer(serializers.ModelSerializer):
             'win_probability_override',
             'products',
             'product_ids',
-            'website_chat_count',
+            'website_summary',
             # Dynamic Custom Properties
             'custom_properties',
             'stage_custom_properties',
@@ -708,48 +737,6 @@ class LeadDetailSerializer(serializers.ModelSerializer):
             if isinstance(ret.get('previous_stage_details'), dict):
                 ret['previous_stage_details'].pop('win_probability_reason', None)
         return ret
-
-
-class WebsiteChatSessionSerializer(serializers.ModelSerializer):
-    product_name = serializers.CharField(source='product.name', read_only=True, default=None)
-    product_code = serializers.CharField(source='product.code', read_only=True, default=None)
-    lead_name = serializers.CharField(source='lead.name', read_only=True, default=None)
-    contact_name = serializers.CharField(source='contact.name', read_only=True, default=None)
-    message_count = serializers.SerializerMethodField()
-
-    class Meta:
-        model = WebsiteChatSession
-        fields = [
-            'id',
-            'session_id',
-            'source',
-            'lead',
-            'lead_name',
-            'contact',
-            'contact_name',
-            'product',
-            'product_name',
-            'product_code',
-            'visitor_name',
-            'visitor_email',
-            'visitor_phone',
-            'visitor_company',
-            'messages',
-            'message_count',
-            'ai_summary',
-            'detected_intent',
-            'product_interest',
-            'page_url',
-            'metadata',
-            'started_at',
-            'ended_at',
-            'created_at',
-            'updated_at',
-        ]
-        read_only_fields = fields
-
-    def get_message_count(self, obj):
-        return len(obj.messages) if isinstance(obj.messages, list) else 0
 
 
 def _check_stage_gate(lead, stage):

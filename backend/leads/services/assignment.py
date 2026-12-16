@@ -57,7 +57,7 @@ def _pick_salesman(strategy, specific_user, pool_qs, last_assigned_user, fallbac
     return candidates[0]
 
 
-def assign_lead_to_salesman(lead, channel='manual', product=None, actor=None, commit=True, force=False):
+def assign_lead_to_salesman(lead, channel='manual', product=None, actor=None, commit=True, force=False, notify=True):
     """
     Evaluates auto-assignment configuration and custom routing rules to assign
     a lead to the appropriate salesman.
@@ -166,7 +166,7 @@ def assign_lead_to_salesman(lead, channel='manual', product=None, actor=None, co
             lead.save(update_fields=['assigned_to', 'updated_at'])
 
         # Notify assigned salesman
-        if config.notify_salesman:
+        if notify and config.notify_salesman:
             try:
                 NotificationService.notify_lead_assigned(
                     lead=lead,

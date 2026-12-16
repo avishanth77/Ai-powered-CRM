@@ -251,6 +251,12 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
       show: canManageSources || canManageStages || isAdmin || isManager,
     },
     {
+      label: 'Website Sync',
+      tab: 'website-sync',
+      icon: Globe,
+      show: isAdmin || isManager,
+    },
+    {
       label: 'Products Catalog',
       tab: 'products',
       icon: Package,
@@ -385,6 +391,20 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }) => {
                   </div>
                 )}
               </div>
+
+              {(isAdmin || isManager) && (
+                <a
+                  href="https://entaura.ai/dashboard"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sidebar-link"
+                  onClick={onCloseMobile}
+                  title={isExpanded ? undefined : 'Website dashboard'}
+                >
+                  <Globe size={18} className="sidebar-icon" />
+                  <span className="sidebar-link-text">Website dashboard</span>
+                </a>
+              )}
             </>
           )}
         </nav>

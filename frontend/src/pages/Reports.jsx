@@ -11,6 +11,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { PriorityBadge } from '../components/PriorityBadge';
 import { LEAD_STATUS, LEAD_PRIORITY } from '../utils/constants';
 import WinProbabilityFunnel from '../components/WinProbabilityFunnel';
+import { MarketingSalesReportCard } from '../components/MarketingSalesReportCard';
 
 import {
   BarChart3,
@@ -766,6 +767,8 @@ export const Reports = () => {
           <div className="kpi-meta text-muted">Qualified / Total Leads</div>
         </div>
       </div>
+
+      <MarketingSalesReportCard />
     </div>
   );
 };

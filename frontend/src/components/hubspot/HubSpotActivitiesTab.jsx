@@ -73,8 +73,17 @@ export const HubSpotActivitiesTab = ({
     });
 
     // 3. Activity Logs (Reassignments, Stage Moves, Creations)
+    const ACTION_LABELS = {
+      WEBSITE_LEAD_CAPTURED: 'Website Lead Captured',
+      WEBSITE_ENQUIRY: 'Website Enquiry',
+      WEBSITE_DEMO_REQUESTED: 'Website Demo Requested',
+      WEBSITE_DEMO_BOOKED: 'Website Demo Booked',
+      WEBSITE_SIGN_IN: 'Website Sign In',
+      WEBSITE_CHAT_ANSWERS: 'Website Chat Answers',
+      WEBSITE_TYPE_CHANGED: 'Website Classification Changed',
+    };
     timeline.forEach((a) => {
-      let actTitle = a.action?.replace(/_/g, ' ') || 'CRM Activity';
+      let actTitle = ACTION_LABELS[a.action] || a.action?.replace(/_/g, ' ') || 'CRM Activity';
       list.push({
         id: `act-${a.id}`,
         type: 'SYSTEM',

@@ -349,8 +349,33 @@ export const leadApi = {
     return response.data;
   },
 
-  getWebsiteChats: async (leadId) => {
-    const response = await api.get(`/api/leads/${leadId}/website-chats/`);
+  getLeadWebsite: async (leadId) => {
+    const response = await api.get(`/api/leads/${leadId}/website/`);
+    return response.data;
+  },
+
+  removeLeadWebsiteData: async (leadId) => {
+    const response = await api.post(`/api/leads/${leadId}/remove-website-data/`);
+    return response.data;
+  },
+
+  markWebsiteInquiryHandled: async (inquiryId) => {
+    const response = await api.post(`/api/leads/website-inquiries/${inquiryId}/handled/`);
+    return response.data;
+  },
+
+  getWebsiteSyncSettings: async () => {
+    const response = await api.get('/api/leads/website-sync/settings/');
+    return response.data;
+  },
+
+  updateWebsiteSyncSettings: async (data) => {
+    const response = await api.patch('/api/leads/website-sync/settings/', data);
+    return response.data;
+  },
+
+  regenerateWebsiteSyncSecret: async () => {
+    const response = await api.post('/api/leads/website-sync/regenerate-secret/');
     return response.data;
   },
 };

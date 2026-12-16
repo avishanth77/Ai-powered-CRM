@@ -16,6 +16,7 @@ import ProductsManager from '../components/ProductsManager';
 import { LeadAssignmentManager } from '../components/LeadAssignmentManager';
 import { TelegramManager } from '../components/TelegramManager';
 import { StageCustomFieldsManager } from '../components/StageCustomFieldsManager';
+import { WebsiteSyncManager } from '../components/WebsiteSyncManager';
 import ProductPipelineModal from '../components/ProductPipelineModal';
 import {
   Settings as SettingsIcon,
@@ -669,6 +670,22 @@ export const Settings = () => {
           >
             <Globe size={16} />
             <span>Web-to-Lead API</span>
+          </button>
+        )}
+
+        {(isAdmin || isManager) && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'website-sync'}
+            className={`tab-btn ${activeTab === 'website-sync' ? 'tab-btn-active' : ''}`}
+            onClick={() => {
+              setActiveTab('website-sync');
+              setSearchParams({ tab: 'website-sync' });
+            }}
+          >
+            <Globe size={16} />
+            <span>Website Sync</span>
           </button>
         )}
 
@@ -1745,6 +1762,11 @@ export const Settings = () => {
       {/* TAB: WEB-TO-LEAD / WEBSITE CONTACT INTEGRATION */}
       {activeTab === 'web-to-lead' && (canManageSources || canManageStages) && (
         <WebToLeadManager />
+      )}
+
+      {/* TAB: WEBSITE SYNC (Admin / Manager) */}
+      {activeTab === 'website-sync' && (isAdmin || isManager) && (
+        <WebsiteSyncManager />
       )}
 
       {activeTab === 'products' && (isAdmin || isManager) && (

@@ -74,9 +74,16 @@ class ContactViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = Contact.objects.select_related(
-            'source', 'lead', 'lead__stage', 'assigned_to', 'created_by'
+            'source', 'lead', 'lead__stage', 'assigned_to', 'created_by', 'website_profile'
         ).order_by('-created_at')
-        return scope_contacts(qs, self.request.user)
+        qs = scope_contacts(qs, self.request.user)
+        website_inbox = str(self.request.query_params.get('website_inbox', '')).lower()
+        if website_inbox in ('1', 'true', 'yes'):
+            from leads.permissions import is_partner_user
+            if is_partner_user(self.request.user):
+                return qs.none()
+            qs = qs.filter(website_profile__isnull=False, lead__isnull=True)
+        return qs
 
     def perform_create(self, serializer):
         assigned_to = serializer.validated_data.get('assigned_to')
@@ -164,29 +171,6 @@ class ContactViewSet(viewsets.ModelViewSet):
             contact.lead = lead
             contact.converted_at = timezone.now()
             contact.save(update_fields=['lead', 'converted_at', 'updated_at'])
-
-            chat_sessions = list(contact.website_chat_sessions.filter(lead__isnull=True).select_related('product'))
-            if chat_sessions:
-                contact.website_chat_sessions.filter(lead__isnull=True).update(lead=lead)
-                first_product = next((cs.product for cs in chat_sessions if cs.product and cs.product.is_active), None)
-                for cs in chat_sessions:
-                    if cs.product and cs.product.is_active:
-                        LeadProduct.objects.get_or_create(
-                            lead=lead,
-                            product=cs.product,
-                            defaults={'unit_price': cs.product.unit_price, 'quantity': 1},
-                        )
-                if not stage_id and first_product:
-                    custom_pipeline = Pipeline.get_for_product(first_product)
-                    if custom_pipeline and custom_pipeline.id != lead.pipeline_id:
-                        custom_stage = (
-                            LeadStage.objects.filter(pipeline=custom_pipeline, slug='new', is_active=True).first()
-                            or LeadStage.objects.filter(pipeline=custom_pipeline, is_active=True).order_by('display_order', 'id').first()
-                        )
-                        if custom_stage:
-                            lead.pipeline = custom_pipeline
-                            lead.stage = custom_stage
-                            lead.save(update_fields=['pipeline', 'stage', 'updated_at'])
 
         if lead.stage:
             execute_stage_task_automations(

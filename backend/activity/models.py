@@ -24,6 +24,13 @@ class ActivityLog(models.Model):
         CUSTOMER_CREATED = 'CUSTOMER_CREATED', 'Customer Created'
         CUSTOMER_UPDATED = 'CUSTOMER_UPDATED', 'Customer Updated'
         CALL_LOGGED = 'CALL_LOGGED', 'Call Logged'
+        WEBSITE_LEAD_CAPTURED = 'WEBSITE_LEAD_CAPTURED', 'Website Lead Captured'
+        WEBSITE_ENQUIRY = 'WEBSITE_ENQUIRY', 'Website Enquiry'
+        WEBSITE_DEMO_REQUESTED = 'WEBSITE_DEMO_REQUESTED', 'Website Demo Requested'
+        WEBSITE_DEMO_BOOKED = 'WEBSITE_DEMO_BOOKED', 'Website Demo Booked'
+        WEBSITE_SIGN_IN = 'WEBSITE_SIGN_IN', 'Website Sign In'
+        WEBSITE_CHAT_ANSWERS = 'WEBSITE_CHAT_ANSWERS', 'Website Chat Answers'
+        WEBSITE_TYPE_CHANGED = 'WEBSITE_TYPE_CHANGED', 'Website Type Changed'
 
     entity_type = models.CharField(max_length=50, choices=EntityType.choices, db_index=True)
     entity_id = models.CharField(max_length=64, db_index=True)

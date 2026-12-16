@@ -47,7 +47,6 @@ from .serializers import (
     CustomPropertyValueSerializer,
     LeadAssignmentConfigSerializer,
     LeadAssignmentRuleSerializer,
-    WebsiteChatSessionSerializer,
 )
 from .permissions import (
     LeadPermission,
@@ -961,7 +960,7 @@ class LeadViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = Lead.objects.select_related('source', 'pipeline', 'pipeline__product', 'stage', 'previous_stage', 'assigned_to', 'created_by', 'partner') \
-                         .prefetch_related('lead_products__product', 'custom_property_values__property_def') \
+                         .prefetch_related('lead_products__product', 'custom_property_values__property_def', 'website_profiles') \
                          .annotate(
                              notes_count=Count('notes', distinct=True),
                              pending_followups_count=Count('follow_ups', filter=Q(follow_ups__status='PENDING'), distinct=True)
@@ -1881,19 +1880,6 @@ class LeadViewSet(viewsets.ModelViewSet):
             'data': serializer.data
         })
 
-    @action(detail=True, methods=['get'], url_path='website-chats')
-    def website_chats(self, request, pk=None):
-        """
-        Retrieve website AI chatbot transcripts and summaries attached to this lead.
-        """
-        lead = self.get_object()
-        sessions = lead.website_chat_sessions.select_related('product', 'contact').order_by('-updated_at', '-created_at')
-        serializer = WebsiteChatSessionSerializer(sessions, many=True)
-        return Response({
-            'success': True,
-            'data': serializer.data
-        })
-
     @action(detail=True, methods=['patch', 'post'], url_path='custom-properties')
     def update_custom_properties(self, request, pk=None):
         """
@@ -2161,6 +2147,28 @@ class LeadViewSet(viewsets.ModelViewSet):
             'pipeline': PipelineSimpleSerializer(target_pipeline).data,
             'data': pipeline_data
         })
+
+    @action(detail=True, methods=['get'], url_path='website')
+    def website(self, request, pk=None):
+        """Return WebsiteProfile, enquiries, colleagues, and duplicate info for this lead."""
+        if is_partner_user(request.user):
+            return Response({'detail': 'Partner roles cannot access website data.'}, status=status.HTTP_403_FORBIDDEN)
+        lead = self.get_object()
+        from .views_website_sync import build_lead_website_payload
+        return Response(build_lead_website_payload(lead), status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='remove-website-data')
+    def remove_website_data(self, request, pk=None):
+        """Manager/Admin action to remove website profile/enquiries and blank website notes."""
+        if not can_manage_leads(request.user):
+            return Response({'detail': 'Only managers and admins can remove website data.'}, status=status.HTTP_403_FORBIDDEN)
+        lead = self.get_object()
+        profile = lead.website_profiles.first()
+        if not profile:
+            return Response({'detail': 'No website profile linked to this lead.'}, status=status.HTTP_404_NOT_FOUND)
+        from .services.website_sync import _handle_deletion
+        res = _handle_deletion(profile, profile.website_lead_id)
+        return Response(res, status=status.HTTP_200_OK)
 
 
 

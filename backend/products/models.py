@@ -58,43 +58,6 @@ class Product(models.Model):
         db_index=True,
         help_text="Active products can be attached to deals"
     )
-    chatbot_enabled = models.BooleanField(
-        default=False,
-        db_index=True,
-        help_text="Enable website AI chatbot webhook integration for this product"
-    )
-    chatbot_secret_hash = models.CharField(
-        max_length=128,
-        blank=True,
-        default='',
-        db_index=True,
-        help_text="SHA-256 hex digest of the per-product webhook secret key"
-    )
-    chatbot_secret_preview = models.CharField(
-        max_length=32,
-        blank=True,
-        default='',
-        help_text="Masked preview of the current webhook secret key"
-    )
-    chatbot_secret_rotated_at = models.DateTimeField(null=True, blank=True)
-    chatbot_unmatched_behavior = models.CharField(
-        max_length=20,
-        choices=ChatbotUnmatchedBehavior.choices,
-        default=ChatbotUnmatchedBehavior.CREATE_LEAD,
-        help_text="How incoming chats without a matching Lead are handled"
-    )
-    chatbot_closed_lead_behavior = models.CharField(
-        max_length=20,
-        choices=ChatbotClosedLeadBehavior.choices,
-        default=ChatbotClosedLeadBehavior.NEW_LEAD,
-        help_text="Whether chats for Won/Lost leads open a new Lead or attach to the closed Lead"
-    )
-    chatbot_source_name = models.CharField(
-        max_length=100,
-        blank=True,
-        default='',
-        help_text="Optional LeadSource label (e.g. 'entaura.ai')"
-    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -113,24 +76,6 @@ class Product(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.code})"
-
-    @staticmethod
-    def hash_chatbot_secret(raw_secret: str) -> str:
-        return hashlib.sha256(raw_secret.encode('utf-8')).hexdigest()
-
-    def generate_chatbot_secret(self, save: bool = True) -> str:
-        raw_secret = f"ent_whsec_{secrets.token_urlsafe(32)}"
-        self.chatbot_secret_hash = self.hash_chatbot_secret(raw_secret)
-        self.chatbot_secret_preview = f"{raw_secret[:14]}...{raw_secret[-4:]}"
-        self.chatbot_secret_rotated_at = timezone.now()
-        if save and self.pk:
-            self.save(update_fields=[
-                'chatbot_secret_hash',
-                'chatbot_secret_preview',
-                'chatbot_secret_rotated_at',
-                'updated_at',
-            ])
-        return raw_secret
 
     @classmethod
     def find_by_chatbot_secret(cls, raw_secret: str):

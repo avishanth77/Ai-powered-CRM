@@ -527,3 +527,95 @@ class ReportPreviewView(APIView):
             }
         })
 
+
+class MarketingSalesReportView(APIView):
+    """
+    Marketing-to-sales report for entaura.ai website leads.
+    GET /api/reports/marketing-sales/?from=YYYY-MM-DD&to=YYYY-MM-DD&group=channel|campaign|capture_method
+    Supports ?export=csv for CSV download.
+    """
+    permission_classes = [IsNotPartnerUser]
+
+    def get(self, request):
+        user = request.user
+        group_by = (request.query_params.get('group') or 'channel').strip().lower()
+        if group_by not in ('channel', 'campaign', 'capture_method'):
+            group_by = 'channel'
+
+        leads_qs = (
+            Lead.objects.filter(website_profiles__isnull=False)
+            .distinct()
+            .select_related('stage')
+            .prefetch_related('website_profiles')
+            .order_by('-created_at')
+        )
+        if user.role == 'EXECUTIVE' and not user.is_superuser:
+            leads_qs = leads_qs.filter(Q(assigned_to=user) | Q(created_by=user))
+
+        from_date = request.query_params.get('from')
+        to_date = request.query_params.get('to')
+        if from_date:
+            leads_qs = leads_qs.filter(created_at__date__gte=from_date)
+        if to_date:
+            leads_qs = leads_qs.filter(created_at__date__lte=to_date)
+
+        buckets = {}
+        all_stages = set()
+        for lead in leads_qs:
+            prof = lead.website_profiles.first()
+            if not prof:
+                continue
+            month_key = lead.created_at.strftime('%Y-%m')
+            if group_by == 'campaign':
+                group_val = prof.first_utm_campaign or '(none)'
+            elif group_by == 'capture_method':
+                group_val = prof.first_capture_method or '(unknown)'
+            else:
+                group_val = prof.first_channel or '(unknown)'
+
+            b_key = (month_key, group_val)
+            if b_key not in buckets:
+                buckets[b_key] = {
+                    'month': month_key,
+                    'group_value': group_val,
+                    'total_leads': 0,
+                    'stages': {},
+                    'won_count': 0,
+                    'won_value': 0.0,
+                }
+            row = buckets[b_key]
+            row['total_leads'] += 1
+            stage_name = lead.stage.name if lead.stage else 'Unassigned'
+            stage_slug = (lead.stage.slug or '').lower() if lead.stage else ''
+            all_stages.add(stage_name)
+            row['stages'][stage_name] = row['stages'].get(stage_name, 0) + 1
+            if stage_slug == 'won':
+                row['won_count'] += 1
+                row['won_value'] += float(lead.expected_value or 0)
+
+        rows = sorted(buckets.values(), key=lambda r: (r['month'], r['total_leads']), reverse=True)
+        stage_cols = sorted(all_stages)
+
+        if str(request.query_params.get('export', '')).lower() == 'csv':
+            response = HttpResponse(content_type='text/csv')
+            response['Content-Disposition'] = f'attachment; filename="marketing_sales_{group_by}.csv"'
+            writer = csv.writer(response)
+            writer.writerow(['Month', group_by.replace('_', ' ').title(), 'Total Leads', *stage_cols, 'Won Count', 'Won Value'])
+            for r in rows:
+                writer.writerow([
+                    r['month'],
+                    r['group_value'],
+                    r['total_leads'],
+                    *[r['stages'].get(s, 0) for s in stage_cols],
+                    r['won_count'],
+                    f"{r['won_value']:.2f}",
+                ])
+            return response
+
+        return Response({
+            'success': True,
+            'group': group_by,
+            'stage_columns': stage_cols,
+            'rows': rows,
+        })
+

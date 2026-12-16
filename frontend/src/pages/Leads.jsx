@@ -192,10 +192,15 @@ export const Leads = () => {
   const [sourceFilter, setSourceFilter] = useState('');
   const [assignedToFilter, setAssignedToFilter] = useState('');
   const [productFilter, setProductFilter] = useState('');
+  const [fromWebsiteFilter, setFromWebsiteFilter] = useState('');
+  const [websiteChannelFilter, setWebsiteChannelFilter] = useState('');
+  const [websiteCampaignFilter, setWebsiteCampaignFilter] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [showOriginCol, setShowOriginCol] = useState(false);
   const [availableProducts, setAvailableProducts] = useState([]);
 
   const hasActiveFilters = Boolean(
-    search || statusFilter || priorityFilter || icpStatusFilter || sourceFilter || assignedToFilter || productFilter
+    search || statusFilter || priorityFilter || icpStatusFilter || sourceFilter || assignedToFilter || productFilter || fromWebsiteFilter || websiteChannelFilter || websiteCampaignFilter || countryFilter
   );
 
   const handleResetAllFilters = () => {
@@ -206,6 +211,10 @@ export const Leads = () => {
     setSourceFilter('');
     setAssignedToFilter('');
     setProductFilter('');
+    setFromWebsiteFilter('');
+    setWebsiteChannelFilter('');
+    setWebsiteCampaignFilter('');
+    setCountryFilter('');
     setCurrentPage(1);
   };
 
@@ -363,6 +372,10 @@ export const Leads = () => {
         source: sourceFilter || undefined,
         assigned_to: assignedToFilter || undefined,
         product: productFilter || undefined,
+        from_website: fromWebsiteFilter || undefined,
+        website_channel: websiteChannelFilter || undefined,
+        website_campaign: websiteCampaignFilter || undefined,
+        country: countryFilter || undefined,
       };
 
       const res = await leadApi.getLeads(params);
@@ -380,7 +393,7 @@ export const Leads = () => {
     } finally {
       if (requestId === leadsRequestId.current) setLoading(false);
     }
-  }, [currentPage, search, statusFilter, priorityFilter, icpStatusFilter, sourceFilter, assignedToFilter, productFilter, showToast]);
+  }, [currentPage, search, statusFilter, priorityFilter, icpStatusFilter, sourceFilter, assignedToFilter, productFilter, fromWebsiteFilter, websiteChannelFilter, websiteCampaignFilter, countryFilter, showToast]);
 
   useEffect(() => {
     fetchLeads();
@@ -1374,6 +1387,55 @@ export const Leads = () => {
               ))}
             </select>
           )}
+          {!isPartnerUser && (
+            <>
+              <select
+                className="form-control filter-select"
+                value={fromWebsiteFilter}
+                onChange={(e) => { setFromWebsiteFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Filter From Website"
+              >
+                <option value="">All Origins</option>
+                <option value="yes">From Website: Yes</option>
+                <option value="no">From Website: No</option>
+              </select>
+              <input
+                type="text"
+                className="form-control filter-select"
+                style={{ maxWidth: '150px' }}
+                placeholder="Channel..."
+                value={websiteChannelFilter}
+                onChange={(e) => { setWebsiteChannelFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Filter by Website Channel"
+              />
+              <input
+                type="text"
+                className="form-control filter-select"
+                style={{ maxWidth: '150px' }}
+                placeholder="Campaign..."
+                value={websiteCampaignFilter}
+                onChange={(e) => { setWebsiteCampaignFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Filter by Website Campaign"
+              />
+              <input
+                type="text"
+                className="form-control filter-select"
+                style={{ maxWidth: '130px' }}
+                placeholder="Country..."
+                value={countryFilter}
+                onChange={(e) => { setCountryFilter(e.target.value); setCurrentPage(1); }}
+                aria-label="Filter by Country"
+              />
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <input
+                  type="checkbox"
+                  checked={showOriginCol}
+                  onChange={(e) => setShowOriginCol(e.target.checked)}
+                />
+                <span>Origin col</span>
+              </label>
+            </>
+          )}
         </div>
       </div>
 
@@ -1460,6 +1522,7 @@ export const Leads = () => {
                 <th>Assigned To</th>
                 <th>Expected Value</th>
                 <th>Created</th>
+                {showOriginCol && !isPartnerUser && <th>Origin</th>}
                 <th className="table-action-col">Actions</th>
               </tr>
             </thead>
@@ -1605,6 +1668,17 @@ export const Leads = () => {
                       {formatDate(lead.created_at)}
                     </span>
                   </td>
+                  {showOriginCol && !isPartnerUser && (
+                    <td>
+                      {lead.website_summary ? (
+                        <span className="badge badge-secondary" style={{ fontSize: '0.72rem' }}>
+                          entaura.ai · {lead.website_summary.first_channel || lead.website_summary.first_capture_method || 'web'}
+                        </span>
+                      ) : (
+                        <span className="text-dim font-sm">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="table-action-col">
                     <div className="action-buttons-group" style={{ justifyContent: 'flex-end' }}>
                       <Link

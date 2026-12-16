@@ -43,7 +43,7 @@ export const Contacts = () => {
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [conversionFilter, setConversionFilter] = useState(''); // '' (all) | 'unconverted' | 'converted'
+  const [conversionFilter, setConversionFilter] = useState(''); // '' (all) | 'unconverted' | 'converted' | 'website_inbox'
   const [sourceFilter, setSourceFilter] = useState('');
   const [sources, setSources] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -93,6 +93,7 @@ export const Contacts = () => {
       if (search.trim()) params.search = search.trim();
       if (conversionFilter === 'unconverted') params.converted = 'false';
       if (conversionFilter === 'converted') params.converted = 'true';
+      if (conversionFilter === 'website_inbox') params.website_inbox = '1';
       if (sourceFilter) params.source_id = sourceFilter;
 
       const metricParams = { page_size: 100 };
@@ -357,7 +358,19 @@ export const Contacts = () => {
             <option value="">All Contacts</option>
             <option value="unconverted">Not Turned into Lead</option>
             <option value="converted">Converted to Lead</option>
+            <option value="website_inbox">Website Inbox</option>
           </select>
+
+          {conversionFilter === 'website_inbox' && (
+            <a
+              href="https://entaura.ai/dashboard"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary btn-sm"
+            >
+              Open website dashboard
+            </a>
+          )}
 
           {sources.length > 0 && (
             <select
@@ -483,17 +496,21 @@ export const Contacts = () => {
                             <span>Not Turned into Lead</span>
                           </span>
                         )}
-                        {contact.website_chat_count > 0 && (
+                        {contact.website_profile_summary && (
                           <span
-                            className="badge badge-secondary"
-                            style={{ marginLeft: '0.35rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
-                            title="Website AI chatbot transcript attached"
+                            className="badge badge-primary"
+                            style={{ marginLeft: '0.35rem' }}
+                            title={`Products: ${(contact.website_profile_summary.products_interest || []).join(', ') || 'none'}`}
                           >
-                            <Bot size={11} />
-                            <span>Chat ({contact.website_chat_count})</span>
+                            entaura.ai · {contact.website_profile_summary.first_capture_method || 'web'} · {contact.website_profile_summary.classification}
                           </span>
                         )}
                       </div>
+                      {contact.website_profile_summary?.first_message && (
+                        <span className="font-xs text-dim" style={{ fontStyle: 'italic' }}>
+                          "{contact.website_profile_summary.first_message}"
+                        </span>
+                      )}
                       {contact.lead_info ? (
                         <span
                           className="font-xs text-dim"

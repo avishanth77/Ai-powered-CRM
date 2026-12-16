@@ -36,7 +36,7 @@ import { HubSpotOverviewTab } from '../components/hubspot/HubSpotOverviewTab';
 import { HubSpotActivitiesTab } from '../components/hubspot/HubSpotActivitiesTab';
 import { HubSpotNotesCollabTab } from '../components/hubspot/HubSpotNotesCollabTab';
 import { HubSpotHistoryTab } from '../components/hubspot/HubSpotHistoryTab';
-import { HubSpotWebsiteChatTab } from '../components/hubspot/HubSpotWebsiteChatTab';
+import { WebsiteTab } from '../components/hubspot/WebsiteTab';
 import { CustomPropertiesModal } from '../components/hubspot/CustomPropertiesModal';
 import '../styles/comments.css';
 import '../styles/hubspot_lead.css';
@@ -104,7 +104,6 @@ export const LeadDetails = () => {
   const [timeline, setTimeline] = useState([]);
   const [followups, setFollowups] = useState([]);
   const [handovers, setHandovers] = useState([]);
-  const [websiteChats, setWebsiteChats] = useState([]);
   const [usersList, setUsersList] = useState([]);
 
   // ICP Qualification state
@@ -309,52 +308,11 @@ export const LeadDetails = () => {
     } catch {}
   }, [id]);
 
-  const fetchWebsiteChats = useCallback(async () => {
-    try {
-      const res = await leadApi.getWebsiteChats(id);
-      const next = asList(res.data ?? res);
-      setWebsiteChats((prev) => {
-        if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
-        return next;
-      });
-    } catch {}
-  }, [id]);
-
-  // Live polling for incoming website chatbot messages without full page reload
-  useEffect(() => {
-    const intervalMs = activeTab === 'website-chat' ? 3000 : 10000;
-    const poll = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      fetchWebsiteChats();
-    };
-    const timer = setInterval(poll, intervalMs);
-    const handleVisibilityOrFocus = () => {
-      if (typeof document === 'undefined' || !document.hidden) {
-        fetchWebsiteChats();
-      }
-    };
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-    };
-  }, [activeTab, fetchWebsiteChats]);
-
-  useEffect(() => {
-    if (activeTab === 'website-chat') {
-      fetchWebsiteChats();
-    }
-  }, [activeTab, fetchWebsiteChats]);
-
-
   useEffect(() => {
     fetchLeadDetails();
     fetchTimeline();
     fetchFollowups();
     fetchIcpHistory();
-    fetchWebsiteChats();
 
     if (!isPartnerUser) {
       fetchNotes();
@@ -364,7 +322,7 @@ export const LeadDetails = () => {
     if (canAssignLeads || canHandoverLeads) {
       userApi.getUsers().then((res) => setUsersList(asList(res.results ?? res))).catch(() => {});
     }
-  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, fetchWebsiteChats, canAssignLeads, canHandoverLeads, isPartnerUser]);
+  }, [fetchLeadDetails, fetchStages, fetchNotes, fetchTimeline, fetchFollowups, fetchHandovers, fetchIcpHistory, canAssignLeads, canHandoverLeads, isPartnerUser]);
 
   const handleIcpCompleted = useCallback((qualificationData) => {
     setIcpRefreshToken((prev) => prev + 1);
@@ -908,20 +866,15 @@ export const LeadDetails = () => {
           {icpCount > 0 && <span className="hs-tab-pill">{icpCount}</span>}
         </button>
 
-        <button
-          type="button"
-          className={`hs-tab-btn ${activeTab === 'website-chat' ? 'active' : ''}`}
-          onClick={() => setActiveTab('website-chat')}
-        >
-          <span>
-            {websiteChats[0]?.source && websiteChats.length === 1
-              ? `${websiteChats[0].source} Chat`
-              : 'Website Chat'}
-          </span>
-          {(websiteChats.length > 0 || lead?.website_chat_count > 0) && (
-            <span className="hs-tab-pill">{websiteChats.length || lead.website_chat_count}</span>
-          )}
-        </button>
+        {!isPartnerUser && lead?.website_summary && (
+          <button
+            type="button"
+            className={`hs-tab-btn ${activeTab === 'website' ? 'active' : ''}`}
+            onClick={() => setActiveTab('website')}
+          >
+            <span>Website</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1053,11 +1006,12 @@ export const LeadDetails = () => {
           </div>
         )}
 
-        {activeTab === 'website-chat' && (
-          <HubSpotWebsiteChatTab
-            sessions={websiteChats}
+        {activeTab === 'website' && !isPartnerUser && lead?.website_summary && (
+          <WebsiteTab
             lead={lead}
-            onRefresh={fetchWebsiteChats}
+            canManage={canHandoverLeads}
+            onScheduleFollowup={() => setScheduleModalOpen(true)}
+            onLeadUpdated={fetchLeadDetails}
           />
         )}
       </div>
@@ -1218,6 +1172,11 @@ export const LeadDetails = () => {
                       </option>
                     ))}
                   </select>
+                  {noteData.note_type === 'WHATSAPP' && lead?.website_summary && !lead.website_summary.whatsapp_ok && (
+                    <div style={{ marginTop: '0.4rem', padding: '0.5rem 0.65rem', borderRadius: '6px', background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: '0.78rem' }}>
+                      <strong>Consent warning:</strong> This website lead has not opted in to WhatsApp (`whatsapp_ok = false`).
+                    </div>
+                  )}
                 </div>
                 <div className="form-group">
                   <label className="form-label form-label-required" htmlFor="note-text-area">Note Content</label>
@@ -1266,6 +1225,11 @@ export const LeadDetails = () => {
                       <option key={p} value={p}>{p}</option>
                     ))}
                   </select>
+                  {String(followupData.purpose || '').toLowerCase().includes('whatsapp') && lead?.website_summary && !lead.website_summary.whatsapp_ok && (
+                    <div style={{ marginTop: '0.4rem', padding: '0.5rem 0.65rem', borderRadius: '6px', background: 'var(--warning-bg)', color: 'var(--warning)', fontSize: '0.78rem' }}>
+                      <strong>Consent warning:</strong> This website lead has not opted in to WhatsApp (`whatsapp_ok = false`).
+                    </div>
+                  )}
                 </div>
                 <div className="form-group">
                   <label className="form-label form-label-required" htmlFor="schedule-time">Date & Time</label>

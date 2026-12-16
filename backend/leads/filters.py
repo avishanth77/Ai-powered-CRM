@@ -22,6 +22,11 @@ class LeadFilter(django_filters.FilterSet):
     expected_value_min = django_filters.NumberFilter(field_name='expected_value', lookup_expr='gte')
     expected_value_max = django_filters.NumberFilter(field_name='expected_value', lookup_expr='lte')
     keyword = django_filters.CharFilter(method='filter_keyword')
+    from_website = django_filters.CharFilter(method='filter_from_website')
+    website_channel = django_filters.CharFilter(method='filter_website_channel')
+    website_campaign = django_filters.CharFilter(method='filter_website_campaign')
+    product_code = django_filters.CharFilter(method='filter_product_code')
+    country = django_filters.CharFilter(field_name='country', lookup_expr='icontains')
 
     class Meta:
         model = Lead
@@ -45,6 +50,11 @@ class LeadFilter(django_filters.FilterSet):
             'expected_value_min',
             'expected_value_max',
             'keyword',
+            'from_website',
+            'website_channel',
+            'website_campaign',
+            'product_code',
+            'country',
         ]
 
     def filter_status(self, queryset, name, value):
@@ -71,3 +81,26 @@ class LeadFilter(django_filters.FilterSet):
             Q(city__icontains=value) |
             Q(industry__icontains=value)
         )
+
+    def filter_from_website(self, queryset, name, value):
+        val = str(value or '').strip().lower()
+        if val in ('1', 'true', 'yes'):
+            return queryset.filter(website_profiles__isnull=False).distinct()
+        if val in ('0', 'false', 'no'):
+            return queryset.filter(website_profiles__isnull=True)
+        return queryset
+
+    def filter_website_channel(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(website_profiles__first_channel__iexact=value.strip()).distinct()
+
+    def filter_website_campaign(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(website_profiles__first_utm_campaign__icontains=value.strip()).distinct()
+
+    def filter_product_code(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(lead_products__product__code__iexact=value.strip()).distinct()

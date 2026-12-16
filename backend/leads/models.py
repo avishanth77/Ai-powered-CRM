@@ -298,6 +298,10 @@ class Lead(models.Model):
         default='',
         help_text='Reason for deal win probability or override justification.'
     )
+    website_deleted_flag = models.BooleanField(
+        default=False,
+        help_text='Set when a linked website person requested deletion (flagged for manager review)'
+    )
 
     # --- HubSpot Extended Fields ---
     # Contact Information
@@ -554,7 +558,7 @@ class Lead(models.Model):
 
         is_new = not self.pk
         super().save(*args, **kwargs)
-        if is_new and self.stage:
+        if is_new and self.stage and not getattr(self, '_skip_stage_tasks', False):
             try:
                 from leads.services.progression import instantiate_stage_tasks
                 instantiate_stage_tasks(self, self.stage, actor=getattr(self, 'created_by', None))
@@ -1237,16 +1241,186 @@ class LeadAssignmentRule(models.Model):
 
 
 
-class WebsiteInquiry(models.Model):
-    """Unverified repeat contact, stored independently of the existing lead."""
+class WebsiteProfile(models.Model):
+    """Stores website attribution, classification, consent, and activity summary for a website person."""
 
+    class Classification(models.TextChoices):
+        GENUINE = 'genuine', 'Genuine'
+        UNCLASSIFIED = 'unclassified', 'Unclassified'
+        INTERNAL = 'internal', 'Internal'
+        TEST = 'test', 'Test'
+        SPAM = 'spam', 'Spam'
+
+    website_lead_id = models.UUIDField(unique=True)
+    contact = models.OneToOneField('contacts.Contact', on_delete=models.CASCADE, related_name='website_profile')
+    lead = models.ForeignKey(
+        'leads.Lead',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='website_profiles',
+    )
+    classification = models.CharField(max_length=20, choices=Classification.choices, db_index=True)
+    classification_reason = models.CharField(max_length=200, blank=True, default='')
+    email_verified = models.BooleanField(default=False)
+    auth_method = models.CharField(max_length=10, blank=True, default='')
+    first_capture_method = models.CharField(max_length=20, blank=True, default='')
+    last_capture_method = models.CharField(max_length=20, blank=True, default='')
+
+    # First touch (written once)
+    first_channel = models.CharField(max_length=40, blank=True, default='', db_index=True)
+    first_utm_source = models.CharField(max_length=100, blank=True, default='')
+    first_utm_medium = models.CharField(max_length=100, blank=True, default='')
+    first_utm_campaign = models.CharField(max_length=150, blank=True, default='', db_index=True)
+    first_utm_term = models.CharField(max_length=150, blank=True, default='')
+    first_utm_content = models.CharField(max_length=150, blank=True, default='')
+    first_click_id = models.BooleanField(default=False)
+    first_referrer_host = models.CharField(max_length=200, blank=True, default='')
+    first_landing_page = models.CharField(max_length=500, blank=True, default='')
+    first_touch_at = models.DateTimeField(null=True, blank=True)
+
+    # Latest touch (replaced when newer)
+    latest_channel = models.CharField(max_length=40, blank=True, default='', db_index=True)
+    latest_utm_source = models.CharField(max_length=100, blank=True, default='')
+    latest_utm_medium = models.CharField(max_length=100, blank=True, default='')
+    latest_utm_campaign = models.CharField(max_length=150, blank=True, default='', db_index=True)
+    latest_utm_term = models.CharField(max_length=150, blank=True, default='')
+    latest_utm_content = models.CharField(max_length=150, blank=True, default='')
+    latest_click_id = models.BooleanField(default=False)
+    latest_referrer_host = models.CharField(max_length=200, blank=True, default='')
+    latest_landing_page = models.CharField(max_length=500, blank=True, default='')
+    latest_touch_at = models.DateTimeField(null=True, blank=True)
+
+    products_interest = models.JSONField(default=list, blank=True)
+    products_viewed = models.JSONField(default=list, blank=True)
+    chat_answers = models.JSONField(default=dict, blank=True)
+    company_size_raw = models.CharField(max_length=40, blank=True, default='')
+    country_source = models.CharField(max_length=20, blank=True, default='')
+    time_zone = models.CharField(max_length=64, blank=True, default='')
+    updates_opt_in = models.BooleanField(default=False)
+    updates_opt_in_at = models.DateTimeField(null=True, blank=True)
+    whatsapp_ok = models.BooleanField(default=False)
+    submissions = models.PositiveIntegerField(default=0)
+    sign_in_count = models.PositiveIntegerField(default=0)
+    website_created_at = models.DateTimeField(null=True, blank=True)
+    last_sign_in_at = models.DateTimeField(null=True, blank=True)
+    last_activity_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    website_updated_at = models.DateTimeField()
+    possible_duplicate_of = models.ForeignKey(
+        'contacts.Contact',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
+    synced_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-website_updated_at', '-id']
+
+    def __str__(self):
+        return f"WebsiteProfile #{self.id} ({self.website_lead_id})"
+
+
+class WebsiteSyncState(models.Model):
+    """Singleton configuration and health state for server-to-server website sync."""
+
+    enabled = models.BooleanField(default=False)
+    secret_hash = models.CharField(max_length=128, blank=True, default='')
+    secret_preview = models.CharField(max_length=32, blank=True, default='')
+    secret_rotated_at = models.DateTimeField(null=True, blank=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default='')
+    rows_received_24h = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = 'Website Sync State'
+        verbose_name_plural = 'Website Sync State'
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    @staticmethod
+    def hash_secret(raw_secret: str) -> str:
+        import hashlib
+        return hashlib.sha256(raw_secret.encode('utf-8')).hexdigest()
+
+    def generate_secret(self, save: bool = True) -> str:
+        import secrets
+        from django.utils import timezone
+        raw_secret = f"ent_wsync_{secrets.token_urlsafe(32)}"
+        self.secret_hash = self.hash_secret(raw_secret)
+        self.secret_preview = f"{raw_secret[:14]}...{raw_secret[-4:]}"
+        self.secret_rotated_at = timezone.now()
+        if save:
+            self.save(update_fields=['secret_hash', 'secret_preview', 'secret_rotated_at'])
+        return raw_secret
+
+
+class WebsiteInquiry(models.Model):
+    """Website enquiry, demo request, calendar booking, or unverified repeat contact."""
+
+    class Kind(models.TextChoices):
+        CONTACT_ENQUIRY = 'contact_enquiry', 'Contact Enquiry'
+        DEMO_REQUEST = 'demo_request', 'Demo Request'
+        CALENDAR_BOOKING = 'calendar_booking', 'Calendar Booking'
+        WEB_TO_LEAD_REPEAT = 'web_to_lead_repeat', 'Web-to-Lead Repeat'
+
+    external_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    kind = models.CharField(max_length=30, choices=Kind.choices, default=Kind.WEB_TO_LEAD_REPEAT)
+    profile = models.ForeignKey(
+        WebsiteProfile,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='inquiries',
+    )
+    contact = models.ForeignKey(
+        'contacts.Contact',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='website_inquiries',
+    )
+    lead = models.ForeignKey(
+        Lead,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='website_inquiries',
+    )
     name = models.TextField(blank=True)
     email = models.TextField(blank=True)
     phone = models.TextField(blank=True)
     company_name = models.TextField(blank=True)
     subject = models.TextField(blank=True)
     message = models.TextField(blank=True)
+    interests = models.JSONField(default=list, blank=True)
+    products = models.JSONField(default=list, blank=True)
+    page_url = models.CharField(max_length=500, blank=True, default='')
+    touch = models.JSONField(default=dict, blank=True)
+    website_status = models.CharField(max_length=20, blank=True, default='')
+    meeting_at = models.DateTimeField(null=True, blank=True)
+    handled = models.BooleanField(default=False)
+    handled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='handled_website_inquiries',
+    )
+    handled_at = models.DateTimeField(null=True, blank=True)
+    occurred_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['lead', 'created_at']),
+        ]
 
 
 class LeadFile(models.Model):
@@ -1307,73 +1481,3 @@ class LeadFile(models.Model):
 
     def __str__(self):
         return f"{self.title or self.original_filename} ({self.category}) - Lead #{self.lead_id}"
-
-
-class WebsiteChatSession(models.Model):
-    """
-    Stores a website AI chatbot conversation transcript and AI metadata
-    attached to a CRM Lead (and optional Contact / Product).
-    """
-    session_id = models.CharField(max_length=128, db_index=True)
-    source = models.CharField(max_length=100, default='Website Chatbot', db_index=True)
-    lead = models.ForeignKey(
-        Lead,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name='website_chat_sessions',
-        db_index=True,
-    )
-    contact = models.ForeignKey(
-        'contacts.Contact',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='website_chat_sessions',
-        db_index=True,
-    )
-    product = models.ForeignKey(
-        'products.Product',
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='website_chat_sessions',
-        db_index=True,
-    )
-    visitor_name = models.CharField(max_length=150, blank=True, default='')
-    visitor_email = models.EmailField(blank=True, null=True, db_index=True)
-    visitor_phone = models.CharField(max_length=30, blank=True, default='', db_index=True)
-    visitor_company = models.CharField(max_length=150, blank=True, default='')
-    messages = models.JSONField(default=list, blank=True)
-    ai_summary = models.TextField(blank=True, default='')
-    detected_intent = models.CharField(max_length=255, blank=True, default='')
-    product_interest = models.CharField(max_length=255, blank=True, default='')
-    page_url = models.URLField(max_length=500, blank=True, default='')
-    metadata = models.JSONField(default=dict, blank=True)
-    started_at = models.DateTimeField(null=True, blank=True)
-    ended_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-updated_at', '-created_at']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['product', 'session_id'],
-                condition=models.Q(product__isnull=False),
-                name='uniq_website_chat_product_session',
-            ),
-            models.UniqueConstraint(
-                fields=['source', 'session_id'],
-                condition=models.Q(product__isnull=True),
-                name='uniq_website_chat_source_session',
-            ),
-        ]
-        indexes = [
-            models.Index(fields=['lead', '-updated_at']),
-            models.Index(fields=['product', '-created_at']),
-        ]
-
-    def __str__(self):
-        target = f"Lead #{self.lead_id}" if self.lead_id else (f"Contact #{self.contact_id}" if self.contact_id else "Unlinked")
-        return f"{self.source} [{self.session_id}] -> {target}"
