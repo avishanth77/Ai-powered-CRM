@@ -395,7 +395,7 @@ def _apply_person_inner(payload: dict, mode: str, dry_run: bool) -> dict:
     flags = []
 
     profile = (
-        WebsiteProfile.objects.select_for_update()
+        WebsiteProfile.objects.select_for_update(of=('self',))
         .select_related('contact', 'lead', 'lead__stage')
         .filter(website_lead_id=website_lead_id)
         .first()
