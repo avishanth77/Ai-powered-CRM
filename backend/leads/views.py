@@ -1137,14 +1137,24 @@ class LeadViewSet(viewsets.ModelViewSet):
         return response
 
     def perform_destroy(self, instance):
-        log_activity(
-            entity_type=ActivityLog.EntityType.LEAD,
-            entity_id=instance.id,
-            action=ActivityLog.ActionType.LEAD_UPDATED,
-            performed_by=self.request.user,
-            notes=f"Lead {instance.name} was deleted."
-        )
-        instance.delete()
+        from django.db.models.deletion import ProtectedError
+        from rest_framework.exceptions import ValidationError
+        lead_id = instance.id
+        lead_name = instance.name
+        try:
+            with transaction.atomic():
+                instance.delete()
+                log_activity(
+                    entity_type=ActivityLog.EntityType.LEAD,
+                    entity_id=lead_id,
+                    action=ActivityLog.ActionType.LEAD_UPDATED,
+                    performed_by=self.request.user,
+                    notes=f"Lead {lead_name} was deleted."
+                )
+        except ProtectedError:
+            raise ValidationError(
+                f'Cannot delete lead "{lead_name}" because it is linked to a converted Customer or protected Partner record.'
+            )
 
     @action(detail=True, methods=['post'])
     def convert(self, request, pk=None):

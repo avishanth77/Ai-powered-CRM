@@ -1,3 +1,4 @@
+from django.db.models.deletion import ProtectedError
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
@@ -47,6 +48,13 @@ def custom_exception_handler(exc, context):
                     custom_data[meta_key] = response.data[meta_key]
         response.data = custom_data
         return response
+
+    if isinstance(exc, ProtectedError):
+        return Response({
+            'success': False,
+            'message': 'Cannot delete this record because it is linked to protected records (such as a converted Customer or Partner commission).',
+            'errors': {'detail': ['Protected record dependency prevents deletion.']},
+        }, status=status.HTTP_400_BAD_REQUEST)
 
     request = context.get('request') if isinstance(context, dict) else None
     request_id = getattr(request, 'request_id', None) or uuid.uuid4().hex[:12]
