@@ -2,6 +2,7 @@
 URL configuration for CRM Lite project.
 """
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
@@ -50,6 +51,8 @@ task_rule_router = DefaultRouter()
 task_rule_router.register(r'', StageTaskRuleViewSet, basename='stage-task-rules')
 
 urlpatterns = [
+    path('api/health/', lambda request: JsonResponse({'status': 'ok'}), name='api-health'),
+    path('health/', lambda request: JsonResponse({'status': 'ok'}), name='health'),
     path('admin/', admin.site.urls),
 
     # Authentication Endpoints
